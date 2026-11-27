@@ -1,1268 +1,216 @@
-/* =====================================================
-   STOCK POINT
-   Supabase接続・ログイン・株式売買・ランキング
-===================================================== */
-
+/* STOCK POINT - Rakuten Securities inspired original UI */
 const SUPABASE_URL = "https://qwswjasrorhstzueixcr.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_WarHJF6XeJEaAqhmu9djFA_puVUA4Br";
-
 const INITIAL_POINTS = 10000;
 const REFRESH_INTERVAL = 30000;
 
-let db = null;
-let currentUser = null;
-let currentProfile = null;
-let stockList = [];
-let holdingList = [];
-let profileList = [];
-let transactionList = [];
-let refreshTimer = null;
-let isLoading = false;
+let db=null,currentUser=null,currentProfile=null,stockList=[],holdingList=[],profileList=[],transactionList=[];
+let refreshTimer=null,isLoading=false,stockPriceChart=null,sp30Chart=null,chartRequest=0;
 
-const $ = (id) => document.getElementById(id);
+const $=id=>document.getElementById(id);
+const yen=value=>`${Number(value||0).toLocaleString("ja-JP")} pt`;
+const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function setMessage(id,message,success=false){const el=$(id);if(!el)return;el.textContent=message;el.classList.toggle("success",success);}
+function showGlobalMessage(message,warning=false){const el=$("global-message");if(!el)return;el.textContent=message;el.classList.remove("hidden","warning");if(warning)el.classList.add("warning");setTimeout(()=>el.classList.add("hidden"),6000);}
+function setLoggedInView(value){$("auth-panel")?.classList.toggle("hidden",value);$("app-panel")?.classList.toggle("hidden",!value);$("refresh-btn")?.classList.toggle("hidden",!value);$("logout-btn")?.classList.toggle("hidden",!value);}
+function selectedSide(){return document.querySelector('input[name="side"]:checked')?.value||"buy";}
+function selectedStock(){return stockList.find(s=>String(s.id)===String($("trade-stock")?.value));}
+function myHoldings(){return holdingList.filter(h=>String(h.user_id)===String(currentUser?.id));}
 
-const yen = (value) =>
-  `${Number(value || 0).toLocaleString("ja-JP")} pt`;
-
-function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  })[char]);
+async function initializeApp(){
+  if(!$("login-form")){console.error("login-form not found");return;}
+  if(!window.supabase?.createClient){setMessage("login-message","Supabaseライブラリを読み込めません。");return;}
+  db=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+  $("login-form").addEventListener("submit",handleLogin);
+  $("logout-btn")?.addEventListener("click",handleLogout);
+  $("refresh-btn")?.addEventListener("click",()=>refreshDashboard(true));
+  $("trade-form")?.addEventListener("submit",handleTrade);
+  $("trade-stock")?.addEventListener("change",updateEstimate);
+  $("quantity")?.addEventListener("input",updateEstimate);
+  document.querySelectorAll('input[name="side"]').forEach(el=>el.addEventListener("change",updateEstimate));
+  try{const {data,error}=await db.auth.getSession();if(error)throw error;if(data.session)await handleSession(data.session);}
+  catch(e){console.error(e);setMessage("login-message",friendlyError(e,"ログイン状態を確認できませんでした。"));}
+  db.auth.onAuthStateChange((_event,session)=>setTimeout(()=>handleSession(session),0));
 }
 
-function setMessage(id, message, success = false) {
-  const element = $(id);
-  if (!element) return;
-
-  element.textContent = message;
-  element.classList.toggle("success", success);
+async function handleLogin(event){
+  event.preventDefault();const email=$("email")?.value.trim(),password=$("password")?.value;
+  if(!email||!password){setMessage("login-message","メールアドレスとパスワードを入力してください。");return;}
+  const button=$("login-form").querySelector('button[type="submit"]');button.disabled=true;button.textContent="ログイン中…";setMessage("login-message","");
+  try{const {data,error}=await db.auth.signInWithPassword({email,password});if(error)throw error;await handleSession(data.session);}
+  catch(e){console.error(e);setMessage("login-message",friendlyError(e,"ログインできませんでした。"));}
+  finally{button.disabled=false;button.textContent="ログイン";}
 }
-
-function showGlobalMessage(message, warning = false) {
-  const element = $("global-message");
-  if (!element) return;
-
-  element.textContent = message;
-  element.classList.remove("hidden", "warning");
-
-  if (warning) {
-    element.classList.add("warning");
-  }
-
-  window.setTimeout(() => {
-    element.classList.add("hidden");
-  }, 6000);
+async function handleLogout(){
+  if(!db)return;const button=$("logout-btn");if(button)button.disabled=true;
+  try{const {error}=await db.auth.signOut();if(error)throw error;clearInterval(refreshTimer);refreshTimer=null;currentUser=null;currentProfile=null;clearDashboard();setLoggedInView(false);setMessage("login-message","ログアウトしました。",true);}
+  catch(e){showGlobalMessage(friendlyError(e,"ログアウトできませんでした。"),true);}
+  finally{if(button)button.disabled=false;}
 }
-
-function setLoggedInView(isLoggedIn) {
-  $("auth-panel")?.classList.toggle("hidden", isLoggedIn);
-  $("app-panel")?.classList.toggle("hidden", !isLoggedIn);
-  $("user-area")?.classList.toggle("hidden", !isLoggedIn);
-}
-
-function getSelectedSide() {
-  return document.querySelector('input[name="side"]:checked')?.value || "buy";
-}
-
-function getSelectedStock() {
-  const stockId = $("trade-stock")?.value;
-  return stockList.find((stock) => String(stock.id) === String(stockId));
-}
-
-function getMyHolding(stockId) {
-  return holdingList.find((holding) =>
-    String(holding.user_id) === String(currentUser?.id) &&
-    String(holding.stock_id) === String(stockId)
-  );
-}
-
-/* =====================================================
-   初期化
-===================================================== */
-
-async function initializeApp() {
-  const loginForm = $("login-form");
-
-  if (!loginForm) {
-    console.error("ログインフォーム login-form が見つかりません。");
-    return;
-  }
-
-  const isConfigured =
-    SUPABASE_URL.startsWith("https://") &&
-    SUPABASE_PUBLISHABLE_KEY.length > 20;
-
-  if (!isConfigured) {
-    $("config-warning")?.classList.remove("hidden");
-    setMessage(
-      "login-message",
-      "Supabaseの接続設定を確認してください。"
-    );
-    return;
-  }
-
-  if (!window.supabase?.createClient) {
-    setMessage(
-      "login-message",
-      "Supabaseライブラリを読み込めません。index.htmlを確認してください。"
-    );
-    console.error("Supabase JavaScriptライブラリがありません。");
-    return;
-  }
-
-  db = window.supabase.createClient(
-    SUPABASE_URL,
-    SUPABASE_PUBLISHABLE_KEY
-  );
-
-  loginForm.addEventListener("submit", handleLogin);
-
-  $("logout-btn")?.addEventListener("click", handleLogout);
-  $("refresh-btn")?.addEventListener("click", () => refreshDashboard(true));
-  $("trade-form")?.addEventListener("submit", handleTrade);
-
-  $("trade-stock")?.addEventListener("change", updateEstimate);
-  $("quantity")?.addEventListener("input", updateEstimate);
-
-  document.querySelectorAll('input[name="side"]').forEach((radio) => {
-    radio.addEventListener("change", updateEstimate);
-  });
-
-  try {
-    const { data, error } = await db.auth.getSession();
-
-    if (error) throw error;
-
-    if (data.session) {
-      await handleSession(data.session);
-    }
-  } catch (error) {
-    console.error("ログイン状態の確認に失敗しました:", error);
-    setMessage(
-      "login-message",
-      friendlyError(error, "ログイン状態を確認できませんでした。")
-    );
-  }
-
-  db.auth.onAuthStateChange((_event, session) => {
-    window.setTimeout(() => {
-      handleSession(session);
-    }, 0);
-  });
-}
-
-/* =====================================================
-   ログイン
-===================================================== */
-
-async function handleLogin(event) {
-  event.preventDefault();
-
-  if (!db) {
-    setMessage("login-message", "Supabaseに接続できていません。");
-    return;
-  }
-
-  const email = $("email")?.value.trim();
-  const password = $("password")?.value;
-
-  if (!email || !password) {
-    setMessage(
-      "login-message",
-      "メールアドレスとパスワードを入力してください。"
-    );
-    return;
-  }
-
-  const button = $("login-form")?.querySelector('button[type="submit"]');
-
-  if (button) {
-    button.disabled = true;
-    button.textContent = "ログイン中…";
-  }
-
-  setMessage("login-message", "");
-
-  try {
-    const { data, error } = await db.auth.signInWithPassword({
-      email,
-      password
-    });
-
-    if (error) throw error;
-
-    await handleSession(data.session);
-  } catch (error) {
-    console.error("ログインエラー:", error);
-
-    setMessage(
-      "login-message",
-      friendlyError(
-        error,
-        "ログインできませんでした。入力内容とSupabaseの設定を確認してください。"
-      )
-    );
-  } finally {
-    if (button) {
-      button.disabled = false;
-      button.textContent = "ログイン";
-    }
-  }
-}
-
-async function handleLogout() {
-  if (!db) return;
-
-  const button = $("logout-btn");
-  if (button) button.disabled = true;
-
-  try {
-    const { error } = await db.auth.signOut();
-
-    if (error) throw error;
-
-    clearInterval(refreshTimer);
-    refreshTimer = null;
-
-    currentUser = null;
-    currentProfile = null;
-
-    clearDashboard();
-    setLoggedInView(false);
-    setMessage("login-message", "ログアウトしました。", true);
-  } catch (error) {
-    console.error("ログアウトエラー:", error);
-    showGlobalMessage(
-      friendlyError(error, "ログアウトできませんでした。"),
-      true
-    );
-  } finally {
-    if (button) button.disabled = false;
-  }
-}
-
-/* =====================================================
-   ログイン状態・プロフィール
-===================================================== */
-
-async function handleSession(session) {
-  if (!session?.user) {
-    currentUser = null;
-    currentProfile = null;
-
-    clearInterval(refreshTimer);
-    refreshTimer = null;
-
-    setLoggedInView(false);
-    return;
-  }
-
-  if (
-    currentUser?.id === session.user.id &&
-    currentProfile
-  ) {
-    setLoggedInView(true);
-    return;
-  }
-
-  currentUser = session.user;
-  setLoggedInView(true);
-
-  if ($("whoami")) {
-    $("whoami").textContent = "読み込み中…";
-  }
-
-  try {
-    const { data: profile, error } = await db
-      .from("profiles")
-      .select("id, display_name, role, points")
-      .eq("id", currentUser.id)
-      .maybeSingle();
-
-    if (error) throw error;
-
-    if (!profile) {
-      throw new Error(
-        "プロフィールが見つかりません。profilesテーブルを確認してください。"
-      );
-    }
-
-    currentProfile = profile;
-
-    $("whoami").textContent =
-      `${profile.display_name}（${profile.role === "admin" ? "管理者" : "一般ユーザー"}）`;
-
-    $("history-title").textContent =
-      profile.role === "admin"
-        ? "全利用者の取引履歴"
-        : "自分の取引履歴";
-
-    $("admin-note")?.classList.toggle(
-      "hidden",
-      profile.role !== "admin"
-    );
-
+async function handleSession(session){
+  if(!session?.user){currentUser=null;currentProfile=null;clearInterval(refreshTimer);refreshTimer=null;setLoggedInView(false);return;}
+  if(currentUser?.id===session.user.id&&currentProfile){setLoggedInView(true);return;}
+  currentUser=session.user;setLoggedInView(true);if($("whoami"))$("whoami").textContent="プロフィール確認中…";
+  try{
+    const {data,error}=await db.from("profiles").select("id,display_name,role,points").eq("id",currentUser.id).maybeSingle();
+    if(error)throw error;if(!data)throw new Error("プロフィールが見つかりません。");
+    currentProfile=data;
+    const admin=data.role==="admin";
+    $("whoami").textContent=`${data.display_name||"ユーザー"}（${admin?"管理者":"一般ユーザー"}）`;
+    $("history-title").textContent=admin?"全利用者の取引履歴":"自分の取引履歴";
+    $("history-user-heading").classList.toggle("hidden",!admin);
+    $("admin-note")?.classList.toggle("hidden",!admin);
+    $("admin-index-card")?.classList.toggle("hidden",!admin);
     await refreshDashboard();
-
-    clearInterval(refreshTimer);
-    refreshTimer = setInterval(
-      () => refreshDashboard(),
-      REFRESH_INTERVAL
-    );
-  } catch (error) {
-    console.error("プロフィール読み込みエラー:", error);
-
-    showGlobalMessage(
-      friendlyError(error, "プロフィールを読み込めませんでした。"),
-      true
-    );
-  }
+    clearInterval(refreshTimer);refreshTimer=setInterval(()=>refreshDashboard(),REFRESH_INTERVAL);
+  }catch(e){console.error(e);showGlobalMessage(friendlyError(e,"プロフィールを読み込めませんでした。"),true);}
+}
+function clearDashboard(){
+  stockList=[];holdingList=[];profileList=[];transactionList=[];
+  ["stocks-body","holdings-body","history-body"].forEach(id=>{if($(id))$(id).innerHTML='<tr><td class="empty">ログインしてください。</td></tr>';});
+  ["cash-value","holdings-value","total-value","profit-value"].forEach(id=>{if($(id))$(id).textContent="—";});
+  if(stockPriceChart){stockPriceChart.destroy();stockPriceChart=null;}if(sp30Chart){sp30Chart.destroy();sp30Chart=null;}
 }
 
-function clearDashboard() {
-  stockList = [];
-  holdingList = [];
-  profileList = [];
-  transactionList = [];
-  currentProfile = null;
-
-  if ($("whoami")) $("whoami").textContent = "";
-
-  if ($("stocks-body")) {
-    $("stocks-body").textContent = "ログインしてください。";
-  }
-
-  if ($("holdings-body")) {
-    $("holdings-body").textContent = "ログインしてください。";
-  }
-
-  if ($("history-body")) {
-    $("history-body").textContent = "ログインしてください。";
-  }
-
-  if ($("ranking-list")) {
-    $("ranking-list").textContent = "ログインしてください。";
-  }
-
-  if ($("cash-value")) $("cash-value").textContent = "—";
-  if ($("holdings-value")) $("holdings-value").textContent = "—";
-  if ($("total-value")) $("total-value").textContent = "—";
-  if ($("profit-value")) $("profit-value").textContent = "—";
-}
-
-/* =====================================================
-   ダッシュボードの更新
-===================================================== */
-
-async function refreshDashboard(showNotice = false) {
-  if (!db || !currentUser || isLoading) return;
-
-  isLoading = true;
-
-  if ($("refresh-btn")) {
-    $("refresh-btn").disabled = true;
-  }
-
-  try {
-    await loadStocks();
-    await loadProfiles();
-    await loadHoldings();
-    await loadTransactions();
-
+async function refreshDashboard(showNotice=false){
+  if(!db||!currentUser||isLoading)return;isLoading=true;if($("refresh-btn"))$("refresh-btn").disabled=true;
+  try{
+    await Promise.all([loadStocks(),loadHoldings(),loadTransactions()]);
+    await loadProfilesIfAdmin();
     renderDashboard();
-
-    if ($("last-updated")) {
-      $("last-updated").textContent =
-        `最終確認 ${new Date().toLocaleTimeString("ja-JP", {
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit"
-        })}`;
-    }
-
-    if (showNotice) {
-      showGlobalMessage("データを更新しました。");
-    }
-  } catch (error) {
-    console.error("ダッシュボード更新エラー:", error);
-
-    showGlobalMessage(
-      friendlyError(error, "データを読み込めませんでした。"),
-      true
-    );
-  } finally {
-    isLoading = false;
-
-    if ($("refresh-btn")) {
-      $("refresh-btn").disabled = false;
-    }
-  }
+    if(currentProfile?.role==="admin")await loadSP30();
+    $("last-updated").textContent=`更新 ${new Date().toLocaleTimeString("ja-JP")}`;
+    if(showNotice)showGlobalMessage("マーケット情報を更新しました。");
+  }catch(e){console.error("refresh",e);showGlobalMessage(friendlyError(e,"データを読み込めませんでした。"),true);}
+  finally{isLoading=false;if($("refresh-btn"))$("refresh-btn").disabled=false;}
 }
-
-async function loadStocks() {
-  const { data, error } = await db
-    .from("stocks")
-    .select("id, name, price, previous_price, updated_at")
-    .order("id");
-
-  if (error) throw error;
-
-  stockList = data || [];
+async function loadStocks(){const {data,error}=await db.from("stocks").select("id,name,price,previous_price,updated_at").order("id");if(error)throw error;stockList=data||[];}
+async function loadHoldings(){const {data,error}=await db.from("holdings").select("user_id,stock_id,quantity");if(error)throw error;holdingList=data||[];}
+async function loadProfilesIfAdmin(){
+  if(currentProfile?.role!=="admin"){profileList=[currentProfile];return;}
+  const {data,error}=await db.from("profiles").select("id,display_name,role,points");if(error)throw error;profileList=data||[];
 }
-
-async function loadProfiles() {
-  const { data, error } = await db
-    .from("profiles")
-    .select("id, display_name, role, points");
-
-  if (error) throw error;
-
-  profileList = data || [];
-
-  const me = profileList.find(
-    (profile) => String(profile.id) === String(currentUser.id)
-  );
-
-  if (me) currentProfile = me;
+async function loadTransactions(){
+  let q=db.from("transactions").select("id,user_id,stock_id,side,quantity,price,total,created_at").order("created_at",{ascending:false}).limit(100);
+  if(currentProfile?.role!=="admin")q=q.eq("user_id",currentUser.id);
+  const {data,error}=await q;if(error)throw error;transactionList=data||[];
 }
-
-async function loadHoldings() {
-  const { data, error } = await db
-    .from("holdings")
-    .select("user_id, stock_id, quantity");
-
-  if (error) throw error;
-
-  holdingList = data || [];
+function renderDashboard(){
+  if(!currentProfile)return;
+  const byId=Object.fromEntries(stockList.map(s=>[String(s.id),s]));
+  const mine=myHoldings();
+  const value=mine.reduce((sum,h)=>sum+(Number(byId[String(h.stock_id)]?.price)||0)*Number(h.quantity||0),0);
+  const cash=Number(currentProfile.points||0),total=cash+value,profit=total-INITIAL_POINTS;
+  $("cash-value").textContent=yen(cash);$("holdings-value").textContent=yen(value);$("total-value").textContent=yen(total);
+  $("profit-value").textContent=`${profit>0?"+":""}${yen(profit)}`;$("profit-value").classList.toggle("positive",profit>0);$("profit-value").classList.toggle("negative",profit<0);
+  renderStocks(mine);renderStockSelect();renderHoldings(mine,byId);renderHistory(byId);updateEstimate();
 }
-
-async function loadTransactions() {
-  let query = db
-    .from("transactions")
-    .select("id, user_id, stock_id, side, quantity, price, total, created_at")
-    .order("created_at", { ascending: false })
-    .limit(100);
-
-  if (currentProfile?.role !== "admin") {
-    query = query.eq("user_id", currentUser.id);
-  }
-
-  const { data, error } = await query;
-
-  if (error) throw error;
-
-  transactionList = data || [];
-}
-
-/* =====================================================
-   画面表示
-===================================================== */
-
-function renderDashboard() {
-  if (!currentProfile) return;
-
-  const stockById = Object.fromEntries(
-    stockList.map((stock) => [String(stock.id), stock])
-  );
-
-  const myHoldings = holdingList.filter(
-    (holding) =>
-      String(holding.user_id) === String(currentUser.id)
-  );
-
-  const holdingsValue = myHoldings.reduce((sum, holding) => {
-    const stock = stockById[String(holding.stock_id)];
-
-    if (!stock) return sum;
-
-    return sum +
-      Number(stock.price) * Number(holding.quantity);
-  }, 0);
-
-  const cash = Number(currentProfile.points || 0);
-  const total = cash + holdingsValue;
-  const profit = total - INITIAL_POINTS;
-
-  $("cash-value").textContent = yen(cash);
-  $("holdings-value").textContent = yen(holdingsValue);
-  $("total-value").textContent = yen(total);
-
-  const profitElement = $("profit-value");
-
-  profitElement.textContent =
-    `${profit > 0 ? "+" : ""}${yen(profit)}`;
-
-  profitElement.classList.toggle("positive", profit > 0);
-  profitElement.classList.toggle("negative", profit < 0);
-
-  renderStockTable(myHoldings);
-  renderStockSelect();
-  renderHoldingsTable(myHoldings);
-  renderRanking(stockById);
-  renderHistory(stockById);
-
-  updateEstimate();
-}
-
-function renderStockTable(myHoldings) {
-  const body = $("stocks-body");
-
-  if (!stockList.length) {
-    body.textContent = "株式データがありません。";
-    return;
-  }
-
-  const holdingMap = Object.fromEntries(
-    myHoldings.map((holding) => [
-      String(holding.stock_id),
-      holding.quantity
-    ])
-  );
-
-  body.innerHTML = stockList.map((stock) => {
-    const price = Number(stock.price);
-    const previous = Number(stock.previous_price);
-    const change = price - previous;
-    const percent = previous > 0
-      ? (change / previous) * 100
-      : 0;
-
-    let changeClass = "change-flat";
-    let changeText = "±0 pt";
-
-    if (change > 0) {
-      changeClass = "change-up";
-      changeText = `+${change.toLocaleString("ja-JP")} pt`;
-    } else if (change < 0) {
-      changeClass = "change-down";
-      changeText = `${change.toLocaleString("ja-JP")} pt`;
-    }
-
-    return `
-      <tr>
-        <td class="stock-name">
-          ${escapeHtml(stock.name)}
-          <span class="stock-code">${escapeHtml(stock.id)}</span>
-        </td>
-        <td class="price">${yen(price)}</td>
-        <td class="${changeClass}">
-          ${changeText}
-          <span class="stock-code">
-            ${percent > 0 ? "+" : ""}${percent.toFixed(2)}%
-          </span>
-        </td>
-        <td>${Number(holdingMap[String(stock.id)] || 0).toLocaleString("ja-JP")} 株</td>
-        <td>
-          <div class="table-action">
-            <button class="buy-shortcut" type="button"
-              data-side="buy" data-stock="${escapeHtml(stock.id)}">購入</button>
-            <button class="sell-shortcut" type="button"
-              data-side="sell" data-stock="${escapeHtml(stock.id)}">売却</button>
-          </div>
-        </td>
-      </tr>
-    `;
+function renderStocks(mine){
+  const body=$("stocks-body");if(!stockList.length){body.innerHTML='<tr><td colspan="5" class="empty">銘柄データがありません。</td></tr>';return;}
+  const map=Object.fromEntries(mine.map(h=>[String(h.stock_id),Number(h.quantity)]));
+  body.innerHTML=stockList.map(s=>{
+    const p=Number(s.price),prev=Number(s.previous_price),diff=p-prev,pct=prev?(diff/prev*100):0;
+    const cls=diff>0?"change-up":diff<0?"change-down":"change-flat";
+    const diffText=`${diff>0?"+":""}${diff.toLocaleString("ja-JP")} pt`;
+    return `<tr><td class="stock-name">${escapeHtml(s.name)}<span class="stock-code">${escapeHtml(s.id)}</span></td><td class="num price">${yen(p)}</td><td class="${cls}">${diffText}<span class="stock-code">${pct>0?"+":""}${pct.toFixed(2)}%</span></td><td class="num">${(map[String(s.id)]||0).toLocaleString("ja-JP")} 株</td><td><div class="table-action"><button class="buy-shortcut" data-side="buy" data-stock="${escapeHtml(s.id)}">買い</button><button class="sell-shortcut" data-side="sell" data-stock="${escapeHtml(s.id)}">売り</button></div></td></tr>`;
   }).join("");
-
-  body.querySelectorAll("button[data-stock]").forEach((button) => {
-    button.addEventListener("click", () => {
-      $("trade-stock").value = button.dataset.stock;
-
-      const radio = document.querySelector(
-        `input[name="side"][value="${button.dataset.side}"]`
-      );
-
-      if (radio) radio.checked = true;
-
-      updateEstimate();
-
-      $("trade-stock").scrollIntoView({
-        behavior: "smooth",
-        block: "center"
-      });
-    });
-  });
+  body.querySelectorAll("button[data-stock]").forEach(btn=>btn.addEventListener("click",()=>{
+    $("trade-stock").value=btn.dataset.stock;const radio=document.querySelector(`input[name="side"][value="${btn.dataset.side}"]`);if(radio)radio.checked=true;updateEstimate();$("trade-form").scrollIntoView({behavior:"smooth",block:"center"});
+  }));
+  $("stock-count").textContent=`${stockList.length} 銘柄`;
 }
-
-function renderStockSelect() {
-  const select = $("trade-stock");
-  const previousValue = select.value;
-
-  select.innerHTML = stockList.map((stock) => `
-    <option value="${escapeHtml(stock.id)}">
-      ${escapeHtml(stock.name)}（${yen(stock.price)}）
-    </option>
-  `).join("");
-
-  if (
-    stockList.some(
-      (stock) => String(stock.id) === String(previousValue)
-    )
-  ) {
-    select.value = previousValue;
-  }
+function renderStockSelect(){
+  const select=$("trade-stock"),old=select.value;
+  select.innerHTML=stockList.map(s=>`<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}（${yen(s.price)}）</option>`).join("");
+  if(stockList.some(s=>String(s.id)===old))select.value=old;
 }
-
-function renderHoldingsTable(myHoldings) {
-  const body = $("holdings-body");
-
-  const nonZero = myHoldings.filter(
-    (holding) => Number(holding.quantity) > 0
-  );
-
-  if (!nonZero.length) {
-    body.textContent = "まだ株式を保有していません。";
-    return;
-  }
-
-  const stockById = Object.fromEntries(
-    stockList.map((stock) => [String(stock.id), stock])
-  );
-
-  body.innerHTML = nonZero.map((holding) => {
-    const stock = stockById[String(holding.stock_id)];
-
-    if (!stock) return "";
-
-    return `
-      <tr>
-        <td class="stock-name">${escapeHtml(stock.name)}</td>
-        <td>${Number(holding.quantity).toLocaleString("ja-JP")} 株</td>
-        <td>${yen(stock.price)}</td>
-        <td class="price">
-          ${yen(Number(stock.price) * Number(holding.quantity))}
-        </td>
-      </tr>
-    `;
+function renderHoldings(mine,byId){
+  const body=$("holdings-body"),items=mine.filter(h=>Number(h.quantity)>0);
+  if(!items.length){body.innerHTML='<tr><td colspan="4" class="empty">保有銘柄はありません。</td></tr>';return;}
+  body.innerHTML=items.map(h=>{const s=byId[String(h.stock_id)];if(!s)return "";return `<tr><td class="stock-name">${escapeHtml(s.name)}<span class="stock-code">${escapeHtml(s.id)}</span></td><td class="num">${Number(h.quantity).toLocaleString("ja-JP")} 株</td><td class="num">${yen(s.price)}</td><td class="num price">${yen(Number(s.price)*Number(h.quantity))}</td></tr>`;}).join("");
+}
+function renderHistory(byId){
+  const body=$("history-body");if(!transactionList.length){body.innerHTML='<tr><td colspan="7" class="empty">取引履歴はありません。</td></tr>';return;}
+  const profiles=Object.fromEntries(profileList.map(p=>[String(p.id),p]));
+  body.innerHTML=transactionList.map(t=>{
+    const d=new Date(t.created_at),date=Number.isNaN(d.getTime())?"日時不明":d.toLocaleString("ja-JP");
+    const admin=currentProfile?.role==="admin",buy=t.side==="buy";
+    return `<tr><td>${escapeHtml(date)}</td>${admin?`<td>${escapeHtml(profiles[String(t.user_id)]?.display_name||"ユーザー")}</td>`:""}<td>${escapeHtml(byId[String(t.stock_id)]?.name||t.stock_id)}</td><td class="${buy?"change-up":"change-down"}">${buy?"買付":"売却"}</td><td class="num">${Number(t.quantity).toLocaleString("ja-JP")} 株</td><td class="num">${yen(t.price)}</td><td class="num price">${yen(t.total)}</td></tr>`;
   }).join("");
 }
-
-function renderRanking(stockById) {
-  const ranking = profileList.map((profile) => {
-    const value = holdingList
-      .filter(
-        (holding) =>
-          String(holding.user_id) === String(profile.id)
-      )
-      .reduce((sum, holding) => {
-        const stock = stockById[String(holding.stock_id)];
-
-        if (!stock) return sum;
-
-        return sum +
-          Number(stock.price) * Number(holding.quantity);
-      }, 0);
-
-    return {
-      id: profile.id,
-      name: profile.display_name,
-      total: Number(profile.points || 0) + value,
-      points: Number(profile.points || 0),
-      holdingsValue: value
-    };
-  }).sort((a, b) => b.total - a.total);
-
-  if (!ranking.length) {
-    $("ranking-list").textContent = "ランキングデータがありません。";
-    return;
-  }
-
-  $("ranking-list").innerHTML = ranking.map((item, index) => `
-    <div class="ranking-item">
-      <div class="rank-number ${index === 0 ? "first" : ""}">
-        ${index + 1}
-      </div>
-      <div>
-        <div class="rank-name">
-          ${escapeHtml(item.name)}
-          ${String(item.id) === String(currentUser.id) ? "（あなた）" : ""}
-        </div>
-        <div class="rank-caption">
-          ポイント ${yen(item.points)} · 株式 ${yen(item.holdingsValue)}
-        </div>
-      </div>
-      <div class="rank-total">${yen(item.total)}</div>
-    </div>
-  `).join("");
+function updateEstimate(){
+  const s=selectedStock(),qty=Number($("quantity")?.value||0);
+  $("estimate").textContent=(!s||!Number.isInteger(qty)||qty<1)?"—":yen(Number(s.price)*qty);
 }
-
-function renderHistory(stockById) {
-  const body = $("history-body");
-
-  if (!transactionList.length) {
-    body.textContent = "取引履歴はまだありません。";
-    return;
+async function handleTrade(event){
+  event.preventDefault();if(!db||!currentUser||!currentProfile){setMessage("trade-message","ログインしてください。");return;}
+  const stockId=$("trade-stock").value,side=selectedSide(),qty=Number($("quantity").value),s=stockList.find(x=>String(x.id)===String(stockId));
+  if(!s){setMessage("trade-message","銘柄を選択してください。");return;}
+  if(!Number.isInteger(qty)||qty<1||qty>100000){setMessage("trade-message","株数は1〜100,000株の整数で入力してください。");return;}
+  const total=Number(s.price)*qty;
+  if(side==="buy"&&total>Number(currentProfile.points)){setMessage("trade-message","ポイントが不足しています。");return;}
+  if(side==="sell"){
+    try{const {data,error}=await db.from("holdings").select("quantity").eq("user_id",currentUser.id).eq("stock_id",stockId).maybeSingle();if(error)throw error;const held=Number(data?.quantity||0);if(held<qty){setMessage("trade-message",`保有株数は${held.toLocaleString("ja-JP")}株です。`);return;}}
+    catch(e){setMessage("trade-message",friendlyError(e,"保有株数を確認できませんでした。"));return;}
   }
-
-  const profileById = Object.fromEntries(
-    profileList.map((profile) => [String(profile.id), profile])
-  );
-
-  body.innerHTML = transactionList.map((transaction) => {
-    const stock = stockById[String(transaction.stock_id)];
-    const profile = profileById[String(transaction.user_id)];
-
-    const date = new Date(transaction.created_at);
-    const dateText = Number.isNaN(date.getTime())
-      ? "日時不明"
-      : date.toLocaleString("ja-JP");
-
-    const isBuy = transaction.side === "buy";
-
-    return `
-      <tr>
-        <td>${escapeHtml(dateText)}</td>
-        <td>${escapeHtml(profile?.display_name || "ユーザー")}</td>
-        <td>${escapeHtml(stock?.name || transaction.stock_id)}</td>
-        <td class="${isBuy ? "change-up" : "change-down"}">
-          ${isBuy ? "購入" : "売却"}
-        </td>
-        <td>${Number(transaction.quantity).toLocaleString("ja-JP")} 株</td>
-        <td>${yen(transaction.price)}</td>
-        <td class="price">${yen(transaction.total)}</td>
-      </tr>
-    `;
-  }).join("");
-}
-
-/* =====================================================
-   注文金額の計算
-===================================================== */
-
-function updateEstimate() {
-  const stock = getSelectedStock();
-  const quantity = Number($("quantity")?.value || 0);
-
-  if (
-    !stock ||
-    quantity <= 0 ||
-    !Number.isInteger(quantity)
-  ) {
-    if ($("estimate")) $("estimate").textContent = "—";
-    return;
-  }
-
-  $("estimate").textContent =
-    yen(Number(stock.price) * quantity);
-}
-
-/* =====================================================
-   株式売買
-===================================================== */
-
-async function handleTrade(event) {
-  event.preventDefault();
-
-  if (!db || !currentUser || !currentProfile) {
-    setMessage("trade-message", "ログインしてください。");
-    return;
-  }
-
-  const stockId = $("trade-stock").value;
-  const side = getSelectedSide();
-  const quantity = Number($("quantity").value);
-
-  if (!stockId) {
-    setMessage("trade-message", "銘柄を選択してください。");
-    return;
-  }
-
-  if (
-    !Number.isInteger(quantity) ||
-    quantity < 1 ||
-    quantity > 100000
-  ) {
-    setMessage(
-      "trade-message",
-      "株数は1〜100,000株の整数で入力してください。"
-    );
-    return;
-  }
-
-  const stock = stockList.find(
-    (item) => String(item.id) === String(stockId)
-  );
-
-  if (!stock) {
-    setMessage("trade-message", "銘柄データを読み込めませんでした。");
-    return;
-  }
-
-  const total = Number(stock.price) * quantity;
-
-  if (
-    side === "buy" &&
-    total > Number(currentProfile.points)
-  ) {
-    setMessage("trade-message", "ポイントが不足しています。");
-    return;
-  }
-
-  /*
-    売却時は保有株数をデータベースから再取得します。
-    画面に残った古い保有株数だけで判定しません。
-  */
-  if (side === "sell") {
-    try {
-      const { data: holding, error } = await db
-        .from("holdings")
-        .select("quantity")
-        .eq("user_id", currentUser.id)
-        .eq("stock_id", stockId)
-        .maybeSingle();
-
-      if (error) throw error;
-
-      const actualQuantity = Number(holding?.quantity || 0);
-
-      if (actualQuantity < quantity) {
-        await refreshDashboard();
-
-        setMessage(
-          "trade-message",
-          `保有株数は${actualQuantity.toLocaleString("ja-JP")}株です。売却株数を確認してください。`
-        );
-        return;
-      }
-    } catch (error) {
-      console.error("保有株数の確認エラー:", error);
-
-      setMessage(
-        "trade-message",
-        friendlyError(error, "保有株数を確認できませんでした。")
-      );
-      return;
-    }
-  }
-
-  const actionName = side === "buy" ? "購入" : "売却";
-
-  const confirmed = window.confirm(
-    `${stock.name}\n` +
-    `${actionName}株数：${quantity.toLocaleString("ja-JP")}株\n` +
-    `概算金額：${yen(total)}\n\n` +
-    "注文を確定しますか？"
-  );
-
-  if (!confirmed) return;
-
-  const button = $("trade-submit");
-  button.disabled = true;
-  button.textContent = "注文処理中…";
-
-  setMessage("trade-message", "");
-
-  try {
-    /*
-      最終的な売買処理はSupabaseのtrade_stock関数で実行します。
-      ポイントや保有株をブラウザーから直接変更しません。
-    */
-    const { data, error } = await db.rpc("trade_stock", {
-      p_stock_id: stockId,
-      p_side: side,
-      p_quantity: quantity
-    });
-
-    if (error) throw error;
-
-    if (!data?.success) {
-      throw new Error("注文結果を確認できませんでした。");
-    }
-
-    setMessage(
-      "trade-message",
-      `${actionName}が完了しました。取引額：${yen(data.total)}`,
-      true
-    );
-
+  if(!confirm(`${s.name}\n${side==="buy"?"買付":"売却"}：${qty.toLocaleString("ja-JP")}株\n概算金額：${yen(total)}\n\n注文を確定しますか？`))return;
+  const btn=$("trade-submit");btn.disabled=true;btn.textContent="注文処理中…";setMessage("trade-message","");
+  try{
+    const {data,error}=await db.rpc("trade_stock",{p_stock_id:stockId,p_side:side,p_quantity:qty});if(error)throw error;
+    if(!data?.success)throw new Error(data?.message||"注文結果を確認できませんでした。");
+    setMessage("trade-message",`${side==="buy"?"買付":"売却"}が完了しました。約定金額：${yen(data.total??total)}`,true);
     await refreshDashboard();
-  } catch (error) {
-    console.error("売買エラー:", error);
-
-    setMessage(
-      "trade-message",
-      friendlyError(error, "注文に失敗しました。")
-    );
-  } finally {
-    button.disabled = false;
-    button.textContent = "注文を確定";
-  }
+  }catch(e){console.error("trade",e);setMessage("trade-message",friendlyError(e,"注文に失敗しました。"));}
+  finally{btn.disabled=false;btn.textContent="注文を確定";}
 }
 
-/* =====================================================
-   エラー表示
-===================================================== */
-
-function friendlyError(error, fallback) {
-  const message = String(error?.message || "");
-
-  if (message.includes("Invalid login credentials")) {
-    return "メールアドレスまたはパスワードが違います。";
-  }
-
-  if (message.includes("Email not confirmed")) {
-    return "メールアドレスの確認が必要です。";
-  }
-
-  if (message.includes("ポイントが不足")) {
-    return "ポイントが不足しています。";
-  }
-
-  if (message.includes("保有株数が不足")) {
-    return "売却する株数が保有株数を超えています。";
-  }
-
-  if (message.includes("ログインしてください")) {
-    return "ログイン状態を確認してください。";
-  }
-
-  if (
-    message.includes("relation") ||
-    message.includes("does not exist")
-  ) {
-    return "データベースのテーブルが見つかりません。Supabaseの設定を確認してください。";
-  }
-
-  if (
-    message.includes("permission denied") ||
-    message.includes("row-level security") ||
-    message.includes("violates row-level security")
-  ) {
-    return "データベースのアクセス権限を確認してください。";
-  }
-
-  if (
-    message.includes("Failed to fetch") ||
-    message.includes("NetworkError")
-  ) {
-    return "Supabaseに接続できません。URLとネットワークを確認してください。";
-  }
-
-  return message || fallback;
+function chartDate(value){const d=new Date(value);return Number.isNaN(d.getTime())?"":new Intl.DateTimeFormat("ja-JP",{timeZone:"Asia/Tokyo",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(d);}
+async function loadStockChart(){
+  if(!db||!currentUser)return;const select=$("stock-chart-select"),stockId=select?.value;if(!stockId)return;
+  if(typeof Chart!=="function"){$("stock-chart-message").textContent="チャートライブラリを読み込めません。";return;}
+  const id=++chartRequest,s=stockList.find(x=>String(x.id)===String(stockId));if(!s)return;
+  $("stock-chart-message").textContent=`${s.name} の履歴を取得中…`;
+  try{
+    const {data,error}=await db.from("stock_price_history").select("price,recorded_at").eq("stock_id",stockId).order("recorded_at",{ascending:false}).limit(200);if(error)throw error;if(id!==chartRequest)return;
+    const rows=(data||[]).reverse();if(!rows.length){if(stockPriceChart){stockPriceChart.destroy();stockPriceChart=null;}$("stock-chart-message").textContent="株価履歴がまだありません。";return;}
+    const labels=rows.map(x=>chartDate(x.recorded_at)),values=rows.map(x=>Number(x.price)),ctx=$("stock-price-chart");
+    if(stockPriceChart){stockPriceChart.data.labels=labels;stockPriceChart.data.datasets[0].label=`${s.name}（pt）`;stockPriceChart.data.datasets[0].data=values;stockPriceChart.update("none");}
+    else stockPriceChart=new Chart(ctx,{type:"line",data:{labels,datasets:[{label:`${s.name}（pt）`,data:values,borderColor:"#c92335",backgroundColor:"rgba(201,35,53,.08)",borderWidth:2,pointRadius:0,pointHoverRadius:4,fill:true,tension:.18}]},options:chartOptions("株価（pt）")});
+    $("stock-chart-message").textContent=`${s.name}：最新${rows.length}件を表示中`;$("stock-chart-updated").textContent=`最新履歴：${chartDate(rows[rows.length-1].recorded_at)}`;
+  }catch(e){console.error("stock chart",e);if(id===chartRequest)$("stock-chart-message").textContent="株価履歴を取得できません。テーブル権限・列名を確認してください。";}
 }
-
-/* =====================================================
-   アプリ起動
-===================================================== */
-
-document.addEventListener("DOMContentLoaded", initializeApp);
-
-/* =====================================================
-   会社別の株価グラフ（自動更新対応版）
-===================================================== */
-
-let stockPriceChart = null;
-let stockChartRequestId = 0;
-
-const STOCK_CHART_REFRESH_INTERVAL = 30000;
-
-function createStockChartPanel() {
-  if ($("stock-chart-panel")) return;
-
-  const stockTable = $("stocks-body");
-  if (!stockTable) return;
-
-  const tableCard = stockTable.closest(".market-card");
-  if (!tableCard) return;
-
-  const panel = document.createElement("section");
-
-  panel.id = "stock-chart-panel";
-  panel.className = "card";
-  panel.style.marginTop = "20px";
-
-  panel.innerHTML = `
-    <div class="section-heading">
-      <div>
-        <p class="eyebrow">STOCK PRICE HISTORY</p>
-        <h2>会社別・株価推移</h2>
-      </div>
-    </div>
-
-    <label for="stock-chart-select">会社を選択</label>
-
-    <select id="stock-chart-select"></select>
-
-    <p id="stock-chart-message" class="muted">
-      株価履歴を読み込みます。
-    </p>
-
-    <p id="stock-chart-updated"
-       class="muted">
-       最終更新：--
-    </p>
-
-    <div style="position:relative;width:100%;height:320px;">
-      <canvas
-        id="stock-price-chart"
-        aria-label="会社別株価推移"
-        role="img">
-      </canvas>
-    </div>
-  `;
-
-  tableCard.insertAdjacentElement("afterend", panel);
-
-  $("stock-chart-select").addEventListener(
-    "change",
-    loadStockPriceChart
-  );
+function chartOptions(axisTitle){return {responsive:true,maintainAspectRatio:false,animation:false,interaction:{intersect:false,mode:"index"},plugins:{legend:{display:false}},scales:{x:{ticks:{maxTicksLimit:7,maxRotation:0},grid:{display:false}},y:{beginAtZero:false,title:{display:true,text:axisTitle},grid:{color:"#edf0f3"}}}};}
+function setupStockChartSelect(){
+  const el=$("stock-chart-select"),old=el.value;el.innerHTML=stockList.map(s=>`<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join("");if(stockList.some(s=>String(s.id)===old))el.value=old;el.onchange=loadStockChart;if(el.value)loadStockChart();
 }
-
-function renderStockChartOptions() {
-  const select = $("stock-chart-select");
-  if (!select) return;
-
-  const previousValue = select.value;
-
-  select.innerHTML = stockList.map(stock => `
-    <option value="${escapeHtml(stock.id)}">
-      ${escapeHtml(stock.name)}
-    </option>
-  `).join("");
-
-  if (
-    stockList.some(
-      stock => String(stock.id) === String(previousValue)
-    )
-  ) {
-    select.value = previousValue;
-  }
-
-  if (stockList.length > 0) {
-    loadStockPriceChart();
-  } else {
-    setStockChartMessage("表示できる銘柄がありません。");
-  }
+async function loadSP30(){
+  try{
+    const {data:idx,error}=await db.from("market_indices").select("id,name,current_value,base_value,updated_at").eq("id","SP30").maybeSingle();if(error)throw error;
+    if(!idx){$("sp30-value").textContent="未設定";$("sp30-change").textContent="SP30指数データがありません";return;}
+    const value=Number(idx.current_value),base=Number(idx.base_value||1000),pct=base?(value/base-1)*100:0;
+    $("sp30-value").textContent=value.toLocaleString("ja-JP",{minimumFractionDigits:2,maximumFractionDigits:2});
+    $("sp30-change").textContent=`基準比 ${pct>0?"+":""}${pct.toFixed(2)}%`; $("sp30-change").className=pct>0?"change-up":pct<0?"change-down":"change-flat";
+    const {data:hist,error:histError}=await db.from("market_index_history").select("value,recorded_at").eq("index_id","SP30").order("recorded_at",{ascending:false}).limit(100);if(histError)throw histError;
+    const rows=(hist||[]).reverse();if(!rows.length)return;
+    const labels=rows.map(x=>chartDate(x.recorded_at)),values=rows.map(x=>Number(x.value));
+    if(sp30Chart){sp30Chart.data.labels=labels;sp30Chart.data.datasets[0].data=values;sp30Chart.update("none");}
+    else sp30Chart=new Chart($("sp30-chart"),{type:"line",data:{labels,datasets:[{data:values,borderColor:"#c92335",backgroundColor:"rgba(201,35,53,.08)",fill:true,borderWidth:2,pointRadius:0,tension:.18}]},options:chartOptions("SP30")});
+  }catch(e){console.error("SP30",e);$("sp30-change").textContent="指数を取得できません。テーブル権限・列名を確認してください。";}
 }
-
-function setStockChartMessage(message) {
-  const element = $("stock-chart-message");
-
-  if (element) {
-    element.textContent = message;
-  }
+function friendlyError(error,fallback){
+  const m=String(error?.message||"");
+  if(m.includes("Invalid login credentials"))return "メールアドレスまたはパスワードが違います。";
+  if(m.includes("Email not confirmed"))return "メールアドレスの確認が必要です。";
+  if(m.includes("ポイントが不足"))return "ポイントが不足しています。";
+  if(m.includes("保有株数が不足"))return "売却する株数が保有株数を超えています。";
+  if(m.includes("trade_stock"))return "売買処理関数 trade_stock が見つからないか、実行権限がありません。";
+  if(m.includes("does not exist")||m.includes("relation"))return "必要なデータベースのテーブルまたは列が見つかりません。";
+  if(m.includes("permission denied")||m.includes("row-level security")||m.includes("violates row-level security"))return "Supabaseのテーブル権限（RLS）を確認してください。";
+  if(m.includes("Failed to fetch")||m.includes("NetworkError"))return "Supabaseに接続できません。URLとネットワークを確認してください。";
+  return m||fallback;
 }
+document.addEventListener("DOMContentLoaded",initializeApp);
 
-function formatStockChartDate(value) {
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "日時不明";
-  }
-
-  return new Intl.DateTimeFormat("ja-JP", {
-    timeZone: "Asia/Tokyo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23"
-  }).format(date);
-}
-
-async function loadStockPriceChart() {
-  if (!db || !currentUser) return;
-
-  const select = $("stock-chart-select");
-
-  if (!select || !select.value) return;
-
-  if (typeof window.Chart !== "function") {
-    setStockChartMessage(
-      "グラフライブラリを読み込めません。"
-    );
-    return;
-  }
-
-  const requestId = ++stockChartRequestId;
-  const stockId = select.value;
-
-  const stock = stockList.find(
-    item => String(item.id) === String(stockId)
-  );
-
-  if (!stock) return;
-
-  setStockChartMessage(
-    `${stock.name} の株価履歴を取得中...`
-  );
-
-  try {
-
-    /*
-      重要：
-      新しい履歴から200件取得し、
-      その後、古い順に並べ直します。
-
-      以前の ascending: true では、
-      古い200件だけ取得してしまう可能性がありました。
-    */
-
-    const { data, error } = await db
-      .from("stock_price_history")
-      .select("price, recorded_at")
-      .eq("stock_id", String(stockId))
-      .order("recorded_at", {
-        ascending: false
-      })
-      .limit(200);
-
-    if (error) throw error;
-
-    if (requestId !== stockChartRequestId) return;
-
-    const history = (data || []).reverse();
-
-    if (history.length === 0) {
-
-      if (stockPriceChart) {
-        stockPriceChart.destroy();
-        stockPriceChart = null;
-      }
-
-      setStockChartMessage(
-        `${stock.name} の株価履歴はありません。`
-      );
-
-      return;
-    }
-
-    const canvas = $("stock-price-chart");
-    if (!canvas) return;
-
-    const labels = history.map(item =>
-      formatStockChartDate(item.recorded_at)
-    );
-
-    const prices = history.map(item =>
-      Number(item.price)
-    );
-
-    if (stockPriceChart) {
-
-      stockPriceChart.data.labels = labels;
-
-      stockPriceChart.data.datasets[0].label =
-        `${stock.name} の株価（pt）`;
-
-      stockPriceChart.data.datasets[0].data = prices;
-
-      stockPriceChart.update("none");
-
-    } else {
-
-      stockPriceChart = new window.Chart(canvas, {
-        type: "line",
-
-        data: {
-          labels,
-
-          datasets: [{
-            label: `${stock.name} の株価（pt）`,
-            data: prices,
-
-            borderColor: "#2563eb",
-            backgroundColor: "rgba(37, 99, 235, 0.12)",
-
-            borderWidth: 2,
-            pointRadius: 3,
-            pointHoverRadius: 5,
-
-            fill: true,
-            tension: 0.2
-          }]
-        },
-
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-
-          animation: false,
-
-          interaction: {
-            intersect: false,
-            mode: "index"
-          },
-
-          plugins: {
-            legend: {
-              display: true
-            }
-          },
-
-          scales: {
-            x: {
-              title: {
-                display: true,
-                text: "記録日時（日本時間）"
-              }
-            },
-
-            y: {
-              beginAtZero: false,
-
-              title: {
-                display: true,
-                text: "株価（pt）"
-              }
-            }
-          }
-        }
-      });
-    }
-
-    // 最新の履歴日時
-    const latest = history[history.length - 1];
-
-    const updatedElement = $("stock-chart-updated");
-
-    if (updatedElement) {
-      updatedElement.textContent =
-        `最新履歴：${formatStockChartDate(latest.recorded_at)}`;
-    }
-
-    setStockChartMessage(
-      `${stock.name}：最新${history.length}件の株価履歴を表示中`
-    );
-
-  } catch (error) {
-
-    console.error(
-      "株価グラフの読み込みエラー:",
-      error
-    );
-
-    if (requestId !== stockChartRequestId) return;
-
-    setStockChartMessage(
-      "株価履歴を取得できませんでした。"
-    );
-  }
-}
-
-// ダッシュボード更新時にグラフも更新
-const originalRenderDashboardForChart = renderDashboard;
-
-renderDashboard = function () {
-
-  originalRenderDashboardForChart();
-
-  try {
-    createStockChartPanel();
-    renderStockChartOptions();
-
-  } catch (error) {
-
-    console.error(
-      "株価グラフ表示エラー:",
-      error
-    );
-  }
-};
+/* refresh後に銘柄チャートの選択肢も最新化 */
+const _renderDashboard=renderDashboard;
+renderDashboard=function(){_renderDashboard();setupStockChartSelect();};
