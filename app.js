@@ -1,6 +1,6 @@
 /* STOCK POINT - Rakuten Securities inspired original UI */
-const SUPABASE_URL = "https://qwswjasrorhstzueixcr.supabase.co";
-const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_WarHJF6XeJEaAqhmu9djFA_puVUA4Br";
+const SUPABASE_URL = "https://hxrtpftlklgwesvanlpk.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_b1tG9o1bXMzZBXGHBJZhZA_Ak-KYmnZ";
 const INITIAL_POINTS = 10000;
 const REFRESH_INTERVAL = 30000;
 
