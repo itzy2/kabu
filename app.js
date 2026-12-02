@@ -1,8 +1,8 @@
-/* ==========================================
+/* ==================================================
    STOCK POINT
-   ログイン・取引・管理者・株主優待券
-   優待券印刷対応版
-========================================== */
+   ログイン・株式取引・管理者・株主優待券
+   全企業対応 / 個別印刷対応 完全版
+================================================== */
 
 const SUPABASE_URL = "https://hxrtpftlklgwesvanlpk.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_b1tG9o1bXMzZBXGHBJZhZA_Ak-KYmnZ";
@@ -46,7 +46,7 @@ function setMessage(id, message, success = false) {
   const el = $(id);
   if (!el) return;
 
-  el.textContent = message;
+  el.textContent = message || "";
   el.classList.toggle("success", success);
 }
 
@@ -59,7 +59,9 @@ function showGlobalMessage(message, warning = false) {
 
   if (warning) el.classList.add("warning");
 
-  setTimeout(() => el.classList.add("hidden"), 6000);
+  setTimeout(() => {
+    el.classList.add("hidden");
+  }, 6000);
 }
 
 function setLoggedInView(value) {
@@ -87,9 +89,13 @@ function myHoldings() {
   );
 }
 
-/* ==========================================
+function isAdmin() {
+  return currentProfile?.role === "admin";
+}
+
+/* ==================================================
    初期化
-========================================== */
+================================================== */
 
 async function initializeApp() {
   if (!$("login-form")) {
@@ -98,7 +104,10 @@ async function initializeApp() {
   }
 
   if (!window.supabase?.createClient) {
-    setMessage("login-message", "Supabaseライブラリを読み込めません。");
+    setMessage(
+      "login-message",
+      "Supabaseライブラリを読み込めません。"
+    );
     return;
   }
 
@@ -116,7 +125,10 @@ async function initializeApp() {
 
   $("login-form").addEventListener("submit", handleLogin);
   $("logout-btn")?.addEventListener("click", handleLogout);
-  $("refresh-btn")?.addEventListener("click", () => refreshDashboard(true));
+  $("refresh-btn")?.addEventListener(
+    "click",
+    () => refreshDashboard(true)
+  );
   $("trade-form")?.addEventListener("submit", handleTrade);
   $("trade-stock")?.addEventListener("change", updateEstimate);
   $("quantity")?.addEventListener("input", updateEstimate);
@@ -125,7 +137,7 @@ async function initializeApp() {
     el.addEventListener("change", updateEstimate);
   });
 
-  // 印刷終了後の画面復帰
+  // 印刷後の画面復帰はこのファイルで一元管理
   window.addEventListener("afterprint", clearBenefitPrint);
 
   db.auth.onAuthStateChange((event, session) => {
@@ -163,9 +175,9 @@ async function initializeApp() {
   }
 }
 
-/* ==========================================
+/* ==================================================
    ログイン
-========================================== */
+================================================== */
 
 async function handleLogin(event) {
   event.preventDefault();
@@ -181,7 +193,10 @@ async function handleLogin(event) {
     return;
   }
 
-  const button = $("login-form").querySelector('button[type="submit"]');
+  const button = $("login-form").querySelector(
+    'button[type="submit"]'
+  );
+
   if (button?.disabled) return;
 
   if (button) {
@@ -198,6 +213,7 @@ async function handleLogin(event) {
     });
 
     if (error) throw error;
+
     if (!data.session) {
       throw new Error("ログイン情報を取得できませんでした。");
     }
@@ -225,9 +241,9 @@ async function handleLogin(event) {
   }
 }
 
-/* ==========================================
+/* ==================================================
    ログアウト
-========================================== */
+================================================== */
 
 async function handleLogout() {
   if (!db) return;
@@ -263,9 +279,9 @@ async function handleLogout() {
   }
 }
 
-/* ==========================================
-   セッション処理
-========================================== */
+/* ==================================================
+   セッション
+================================================== */
 
 async function handleSession(session) {
   if (!session?.user) {
@@ -314,13 +330,14 @@ async function handleSession(session) {
       .maybeSingle();
 
     if (error) throw error;
+
     if (!data) {
       throw new Error("プロフィールが見つかりません。");
     }
 
     currentProfile = data;
 
-    const admin = data.role === "admin";
+    const admin = isAdmin();
 
     if ($("whoami")) {
       $("whoami").textContent =
@@ -356,9 +373,9 @@ async function handleSession(session) {
   }
 }
 
-/* ==========================================
-   画面初期化
-========================================== */
+/* ==================================================
+   画面リセット
+================================================== */
 
 function clearDashboard() {
   stockList = [];
@@ -397,9 +414,8 @@ function clearDashboard() {
     if ($(id)) $(id).textContent = "—";
   });
 
-  if ($("benefit-message")) {
-    $("benefit-message").textContent = "";
-  }
+  setMessage("benefit-message", "");
+  setMessage("trade-message", "");
 
   clearBenefitPrint();
 
@@ -414,9 +430,9 @@ function clearDashboard() {
   }
 }
 
-/* ==========================================
+/* ==================================================
    ダッシュボード更新
-========================================== */
+================================================== */
 
 async function refreshDashboard(showNotice = false) {
   if (!db || !currentUser || !currentProfile || isLoading) return;
@@ -438,7 +454,7 @@ async function refreshDashboard(showNotice = false) {
 
     renderDashboard();
 
-    if (currentProfile.role === "admin") {
+    if (isAdmin()) {
       await loadSP30();
     }
 
@@ -467,9 +483,9 @@ async function refreshDashboard(showNotice = false) {
   }
 }
 
-/* ==========================================
+/* ==================================================
    データ取得
-========================================== */
+================================================== */
 
 async function loadStocks() {
   const { data, error } = await db
@@ -487,7 +503,7 @@ async function loadHoldings() {
     .from("holdings")
     .select("user_id,stock_id,quantity");
 
-  if (currentProfile.role !== "admin") {
+  if (!isAdmin()) {
     query = query.eq("user_id", currentUser.id);
   }
 
@@ -499,7 +515,7 @@ async function loadHoldings() {
 }
 
 async function loadProfilesIfAdmin() {
-  if (currentProfile.role !== "admin") {
+  if (!isAdmin()) {
     profileList = [currentProfile];
     return;
   }
@@ -520,7 +536,7 @@ async function loadTransactions() {
     .order("created_at", { ascending: false })
     .limit(100);
 
-  if (currentProfile.role !== "admin") {
+  if (!isAdmin()) {
     query = query.eq("user_id", currentUser.id);
   }
 
@@ -531,9 +547,9 @@ async function loadTransactions() {
   transactionList = data || [];
 }
 
-/* ==========================================
+/* ==================================================
    ダッシュボード表示
-========================================== */
+================================================== */
 
 function renderDashboard() {
   if (!currentProfile) return;
@@ -573,12 +589,13 @@ function renderDashboard() {
   setupStockChartSelect();
 }
 
-/* ==========================================
+/* ==================================================
    株式一覧
-========================================== */
+================================================== */
 
 function renderStocks(mine) {
   const body = $("stocks-body");
+  if (!body) return;
 
   if (!stockList.length) {
     body.innerHTML =
@@ -646,7 +663,7 @@ function renderStocks(mine) {
 
       updateEstimate();
 
-      $("trade-form").scrollIntoView({
+      $("trade-form")?.scrollIntoView({
         behavior: "smooth",
         block: "center"
       });
@@ -658,9 +675,9 @@ function renderStocks(mine) {
   }
 }
 
-/* ==========================================
+/* ==================================================
    売買銘柄選択
-========================================== */
+================================================== */
 
 function renderStockSelect() {
   const select = $("trade-stock");
@@ -679,12 +696,14 @@ function renderStockSelect() {
   }
 }
 
-/* ==========================================
+/* ==================================================
    保有株一覧
-========================================== */
+================================================== */
 
 function renderHoldings(mine, byId) {
   const body = $("holdings-body");
+  if (!body) return;
+
   const items = mine.filter(h => Number(h.quantity) > 0);
 
   if (!items.length) {
@@ -711,12 +730,13 @@ function renderHoldings(mine, byId) {
   }).join("");
 }
 
-/* ==========================================
-   取引履歴表示
-========================================== */
+/* ==================================================
+   取引履歴
+================================================== */
 
 function renderHistory(byId) {
   const body = $("history-body");
+  if (!body) return;
 
   if (!transactionList.length) {
     body.innerHTML =
@@ -735,7 +755,7 @@ function renderHistory(byId) {
       ? "日時不明"
       : d.toLocaleString("ja-JP");
 
-    const admin = currentProfile.role === "admin";
+    const admin = isAdmin();
     const buy = t.side === "buy";
 
     return `
@@ -756,11 +776,11 @@ function renderHistory(byId) {
   }).join("");
 }
 
-/* ==========================================
+/* ==================================================
    株主優待券
-========================================== */
+================================================== */
 
-// 日本時間の日付を取得
+// 日本時間の日付を YYYY-MM-DD で取得
 function benefitToday() {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Tokyo",
@@ -776,7 +796,6 @@ function benefitToday() {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-// 日付を日本語表示
 function formatBenefitDate(value) {
   if (!value) return "日付不明";
 
@@ -800,8 +819,7 @@ function formatBenefitDate(value) {
   }).format(d);
 }
 
-// 優待券履歴を取得
-// SQL側の列名は stock_benefit_claims の定義と一致させる
+// ログイン中の本人の優待履歴を取得
 async function loadBenefitClaims() {
   if (!currentUser) {
     benefitClaimList = [];
@@ -820,7 +838,7 @@ async function loadBenefitClaims() {
   benefitClaimList = data || [];
 }
 
-// 優待券一覧と受取履歴を表示
+// 全企業を表示する。GATE SQUAREだけに限定しない。
 function renderBenefits(mine) {
   const body = $("benefits-body");
   const history = $("benefit-claims-body");
@@ -829,16 +847,17 @@ function renderBenefits(mine) {
 
   const today = benefitToday();
 
-  const holdingMap = Object.fromEntries(
-    mine.map(h => [
-      String(h.stock_id),
-      Number(h.quantity || 0)
-    ])
-  );
+  // holdingsの同一銘柄行が複数あっても合算する
+  const holdingMap = {};
+
+  mine.forEach(h => {
+    const id = String(h.stock_id);
+    holdingMap[id] = (holdingMap[id] || 0) + Number(h.quantity || 0);
+  });
 
   const claimedToday = new Set(
     benefitClaimList
-      .filter(c => String(c.benefit_date) === today)
+      .filter(c => String(c.benefit_date).slice(0, 10) === today)
       .map(c => String(c.stock_id))
   );
 
@@ -925,14 +944,12 @@ function renderBenefits(mine) {
     }).join("");
   }
 
-  // 受取ボタン
   body.querySelectorAll("[data-benefit-stock]").forEach(button => {
     button.addEventListener("click", () => {
       claimBenefit(button.dataset.benefitStock, button);
     });
   });
 
-  // 印刷ボタン
   history.querySelectorAll("[data-benefit-print]").forEach(button => {
     button.addEventListener("click", () => {
       printBenefit(button.dataset.benefitPrint);
@@ -956,12 +973,9 @@ async function claimBenefit(stockId, button) {
     return;
   }
 
-  const holding = holdingList.find(h =>
-    String(h.user_id) === String(currentUser.id) &&
-    String(h.stock_id) === String(stockId)
-  );
-
-  const quantity = Number(holding?.quantity || 0);
+  const quantity = myHoldings()
+    .filter(h => String(h.stock_id) === String(stockId))
+    .reduce((sum, h) => sum + Number(h.quantity || 0), 0);
 
   if (quantity < 100) {
     setMessage(
@@ -1022,14 +1036,20 @@ async function claimBenefit(stockId, button) {
     } catch (loadError) {
       console.error("優待履歴再取得エラー:", loadError);
     }
+
+  } finally {
+    // 受取後の表示は履歴を再取得して再描画する
+    if (button && button.isConnected && button.textContent === "受取処理中…") {
+      button.disabled = false;
+      button.textContent = "優待券を受け取る";
+    }
   }
 }
 
-/* ==========================================
-   株主優待券の印刷
-========================================== */
+/* ==================================================
+   株主優待券の個別印刷
+================================================== */
 
-// 選択した優待券だけを印刷
 function printBenefit(claimId) {
   const claim = benefitClaimList.find(
     c => String(c.id) === String(claimId)
@@ -1054,7 +1074,6 @@ function printBenefit(claimId) {
     currentProfile?.display_name || "利用者";
 
   const claimDate = formatBenefitDate(claim.benefit_date);
-
   const couponNumber = `SP-${String(claim.id).padStart(8, "0")}`;
 
   const printArea = $("benefit-print-area");
@@ -1069,10 +1088,7 @@ function printBenefit(claimId) {
 
   printArea.innerHTML = `
     <article class="benefit-print-card">
-
-      <div class="benefit-print-brand">
-        STOCK POINT
-      </div>
+      <div class="benefit-print-brand">STOCK POINT</div>
 
       <p class="benefit-print-subtitle">
         SHAREHOLDER BENEFIT COUPON
@@ -1082,7 +1098,7 @@ function printBenefit(claimId) {
 
       <div class="benefit-print-divider"></div>
 
-      <p>本券は、以下の企業の株主優待券です。</p>
+      <p>本券は、以下の企業について発行された仮想優待券です。</p>
 
       <h2 class="benefit-company">
         ${escapeHtml(companyName)}
@@ -1106,7 +1122,7 @@ function printBenefit(claimId) {
       </div>
 
       <div class="benefit-print-number">
-        優待券番号
+        優待券番号：
         <strong>${escapeHtml(couponNumber)}</strong>
       </div>
 
@@ -1116,20 +1132,20 @@ function printBenefit(claimId) {
 
       <p class="benefit-print-notice">
         ※ 本券はSTOCK POINT内で発行された電子優待券です。
-        現在、実店舗での割引・商品交換等には対応していません。
+        実店舗での割引・商品交換・金銭との交換には対応していません。
       </p>
-
     </article>
   `;
 
   printArea.setAttribute("aria-hidden", "false");
   document.body.classList.add("printing-benefit");
 
-  // 印刷対象を設定して印刷画面を開く
-  window.print();
+  // 印刷領域を画面に反映してから印刷
+  requestAnimationFrame(() => {
+    window.print();
+  });
 }
 
-// 印刷後に通常画面へ戻す
 function clearBenefitPrint() {
   document.body.classList.remove("printing-benefit");
 
@@ -1141,9 +1157,9 @@ function clearBenefitPrint() {
   }
 }
 
-/* ==========================================
-   売買金額の計算
-========================================== */
+/* ==================================================
+   売買金額計算
+================================================== */
 
 function updateEstimate() {
   const s = selectedStock();
@@ -1157,9 +1173,9 @@ function updateEstimate() {
   $("estimate").textContent = yen(Number(s.price) * qty);
 }
 
-/* ==========================================
+/* ==================================================
    売買処理
-========================================== */
+================================================== */
 
 async function handleTrade(event) {
   event.preventDefault();
@@ -1169,15 +1185,15 @@ async function handleTrade(event) {
     return;
   }
 
-  const stockId = $("trade-stock").value;
+  const stockId = $("trade-stock")?.value;
   const side = selectedSide();
-  const qty = Number($("quantity").value);
+  const qty = Number($("quantity")?.value);
 
-  const s = stockList.find(
-    x => String(x.id) === String(stockId)
+  const stock = stockList.find(
+    s => String(s.id) === String(stockId)
   );
 
-  if (!s) {
+  if (!stock) {
     setMessage("trade-message", "銘柄を選択してください。");
     return;
   }
@@ -1190,7 +1206,7 @@ async function handleTrade(event) {
     return;
   }
 
-  const total = Number(s.price) * qty;
+  const total = Number(stock.price) * qty;
 
   if (side === "buy" && total > Number(currentProfile.points)) {
     setMessage("trade-message", "ポイントが不足しています。");
@@ -1203,12 +1219,14 @@ async function handleTrade(event) {
         .from("holdings")
         .select("quantity")
         .eq("user_id", currentUser.id)
-        .eq("stock_id", stockId)
-        .maybeSingle();
+        .eq("stock_id", stockId);
 
       if (error) throw error;
 
-      const held = Number(data?.quantity || 0);
+      const held = (data || []).reduce(
+        (sum, row) => sum + Number(row.quantity || 0),
+        0
+      );
 
       if (held < qty) {
         setMessage(
@@ -1227,16 +1245,18 @@ async function handleTrade(event) {
   }
 
   if (!confirm(
-    `${s.name}\n` +
+    `${stock.name}\n` +
     `${side === "buy" ? "買付" : "売却"}：${qty.toLocaleString("ja-JP")}株\n` +
     `概算金額：${yen(total)}\n\n注文を確定しますか？`
   )) {
     return;
   }
 
-  const btn = $("trade-submit");
-  btn.disabled = true;
-  btn.textContent = "注文処理中…";
+  const button = $("trade-submit");
+  if (button) {
+    button.disabled = true;
+    button.textContent = "注文処理中…";
+  }
 
   setMessage("trade-message", "");
 
@@ -1271,14 +1291,16 @@ async function handleTrade(event) {
     );
 
   } finally {
-    btn.disabled = false;
-    btn.textContent = "注文を確定";
+    if (button) {
+      button.disabled = false;
+      button.textContent = "注文を確定";
+    }
   }
 }
 
-/* ==========================================
+/* ==================================================
    チャート共通
-========================================== */
+================================================== */
 
 function chartDate(value) {
   const d = new Date(value);
@@ -1330,34 +1352,34 @@ function chartOptions(axisTitle) {
   };
 }
 
-/* ==========================================
+/* ==================================================
    個別株価チャート
-========================================== */
+================================================== */
 
 async function loadStockChart() {
   if (!db || !currentUser) return;
 
-  const select = $("stock-chart-select");
-  const stockId = select?.value;
-
+  const stockId = $("stock-chart-select")?.value;
   if (!stockId) return;
 
   if (typeof Chart !== "function") {
-    $("stock-chart-message").textContent =
-      "チャートライブラリを読み込めません。";
+    if ($("stock-chart-message")) {
+      $("stock-chart-message").textContent =
+        "チャートライブラリを読み込めません。";
+    }
     return;
   }
 
-  const id = ++chartRequest;
+  const requestId = ++chartRequest;
 
-  const s = stockList.find(
-    x => String(x.id) === String(stockId)
+  const stock = stockList.find(
+    s => String(s.id) === String(stockId)
   );
 
-  if (!s) return;
+  if (!stock) return;
 
   $("stock-chart-message").textContent =
-    `${s.name} の履歴を取得中…`;
+    `${stock.name} の履歴を取得中…`;
 
   try {
     const { data, error } = await db
@@ -1368,7 +1390,7 @@ async function loadStockChart() {
       .limit(200);
 
     if (error) throw error;
-    if (id !== chartRequest) return;
+    if (requestId !== chartRequest) return;
 
     const rows = (data || []).reverse();
 
@@ -1389,20 +1411,20 @@ async function loadStockChart() {
 
     const labels = rows.map(x => chartDate(x.recorded_at));
     const values = rows.map(x => Number(x.price));
-    const ctx = $("stock-price-chart");
+    const canvas = $("stock-price-chart");
 
     if (stockPriceChart) {
       stockPriceChart.data.labels = labels;
-      stockPriceChart.data.datasets[0].label = `${s.name}（pt）`;
+      stockPriceChart.data.datasets[0].label = `${stock.name}（pt）`;
       stockPriceChart.data.datasets[0].data = values;
       stockPriceChart.update("none");
     } else {
-      stockPriceChart = new Chart(ctx, {
+      stockPriceChart = new Chart(canvas, {
         type: "line",
         data: {
           labels,
           datasets: [{
-            label: `${s.name}（pt）`,
+            label: `${stock.name}（pt）`,
             data: values,
             borderColor: "#c92335",
             backgroundColor: "rgba(201,35,53,.08)",
@@ -1418,7 +1440,7 @@ async function loadStockChart() {
     }
 
     $("stock-chart-message").textContent =
-      `${s.name}：最新${rows.length}件を表示中`;
+      `${stock.name}：最新${rows.length}件を表示中`;
 
     $("stock-chart-updated").textContent =
       `最新履歴：${chartDate(rows[rows.length - 1].recorded_at)}`;
@@ -1426,16 +1448,16 @@ async function loadStockChart() {
   } catch (e) {
     console.error("株価チャートエラー:", e);
 
-    if (id === chartRequest) {
+    if (requestId === chartRequest) {
       $("stock-chart-message").textContent =
         "株価履歴を取得できません。テーブル権限・列名を確認してください。";
     }
   }
 }
 
-/* ==========================================
+/* ==================================================
    チャート銘柄選択
-========================================== */
+================================================== */
 
 function setupStockChartSelect() {
   const el = $("stock-chart-select");
@@ -1460,13 +1482,13 @@ function setupStockChartSelect() {
   }
 }
 
-/* ==========================================
+/* ==================================================
    SP30指数
-========================================== */
+================================================== */
 
 async function loadSP30() {
   try {
-    const { data: idx, error } = await db
+    const { data: index, error } = await db
       .from("market_indices")
       .select("id,name,current_value,base_value,updated_at")
       .eq("id", "SP30")
@@ -1474,15 +1496,15 @@ async function loadSP30() {
 
     if (error) throw error;
 
-    if (!idx) {
+    if (!index) {
       $("sp30-value").textContent = "未設定";
       $("sp30-change").textContent =
         "SP30指数データがありません。";
       return;
     }
 
-    const value = Number(idx.current_value);
-    const base = Number(idx.base_value || 1000);
+    const value = Number(index.current_value);
+    const base = Number(index.base_value || 1000);
     const pct = base ? (value / base - 1) * 100 : 0;
 
     $("sp30-value").textContent = value.toLocaleString("ja-JP", {
@@ -1498,17 +1520,16 @@ async function loadSP30() {
       pct < 0 ? "change-down" :
       "change-flat";
 
-    const { data: hist, error: histError } = await db
+    const { data: history, error: historyError } = await db
       .from("market_index_history")
       .select("value,recorded_at")
       .eq("index_id", "SP30")
       .order("recorded_at", { ascending: false })
       .limit(100);
 
-    if (histError) throw histError;
+    if (historyError) throw historyError;
 
-    const rows = (hist || []).reverse();
-
+    const rows = (history || []).reverse();
     if (!rows.length) return;
 
     const labels = rows.map(x => chartDate(x.recorded_at));
@@ -1545,77 +1566,86 @@ async function loadSP30() {
   }
 }
 
-/* ==========================================
+/* ==================================================
    エラー表示
-========================================== */
+================================================== */
 
 function friendlyError(error, fallback) {
-  const m = String(error?.message || "");
+  const message = String(error?.message || "");
 
-  if (m.includes("Invalid login credentials")) {
+  if (message.includes("Invalid login credentials")) {
     return "メールアドレスまたはパスワードが違います。";
   }
 
-  if (m.includes("Email not confirmed")) {
+  if (message.includes("Email not confirmed")) {
     return "メールアドレスの確認が必要です。";
   }
 
-  if (m.includes("ポイントが不足")) {
+  if (message.includes("ポイントが不足")) {
     return "ポイントが不足しています。";
   }
 
-  if (m.includes("保有株数が不足")) {
+  if (message.includes("保有株数が不足")) {
     return "売却する株数が保有株数を超えています。";
   }
 
   if (
-    m.includes("本日のこの企業の優待券は受取済み") ||
-    m.includes("本日はこの企業の優待券を受取済み")
+    message.includes("本日のこの企業の優待券は受取済み") ||
+    message.includes("本日はこの企業の優待券を受取済み")
   ) {
     return "本日のこの企業の優待券は受取済みです。";
   }
 
-  if (m.includes("100株以上")) {
+  if (message.includes("100株以上")) {
     return "この優待券には100株以上の保有が必要です。";
   }
 
-  if (m.includes("claim_stock_benefit")) {
+  if (message.includes("claim_stock_benefit")) {
     return "優待券の処理関数が見つからないか、実行権限がありません。Supabase SQLを確認してください。";
   }
 
-  if (m.includes("stock_benefit_claims")) {
+  if (message.includes("stock_benefit_claims")) {
     return "株主優待券の履歴テーブルが見つからないか、列名・権限が一致していません。";
   }
 
-  if (m.includes("trade_stock")) {
+  if (message.includes("trade_stock")) {
     return "売買処理関数 trade_stock が見つからないか、実行権限がありません。";
   }
 
-  if (m.includes("does not exist") || m.includes("relation")) {
+  if (
+    message.includes("does not exist") ||
+    message.includes("relation")
+  ) {
     return "必要なデータベースのテーブルまたは列が見つかりません。";
   }
 
   if (
-    m.includes("permission denied") ||
-    m.includes("row-level security") ||
-    m.includes("violates row-level security")
+    message.includes("permission denied") ||
+    message.includes("row-level security") ||
+    message.includes("violates row-level security")
   ) {
     return "Supabaseのテーブル権限（RLS）を確認してください。";
   }
 
-  if (m.includes("Failed to fetch") || m.includes("NetworkError")) {
+  if (
+    message.includes("Failed to fetch") ||
+    message.includes("NetworkError")
+  ) {
     return "Supabaseに接続できません。URLとネットワークを確認してください。";
   }
 
-  if (m.includes("504") || m.includes("Gateway Timeout")) {
+  if (
+    message.includes("504") ||
+    message.includes("Gateway Timeout")
+  ) {
     return "Supabaseからの応答がタイムアウトしました。時間をおいて再試行してください。";
   }
 
-  return m || fallback;
+  return message || fallback;
 }
 
-/* ==========================================
+/* ==================================================
    起動
-========================================== */
+================================================== */
 
 document.addEventListener("DOMContentLoaded", initializeApp);
