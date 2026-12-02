@@ -1,11 +1,9 @@
-
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
-  <!-- PWA・スマートフォン設定 -->
   <link rel="icon" type="image/png" href="./icon-192.png?v=2">
   <link rel="apple-touch-icon" href="./icon-192.png?v=2">
   <link rel="manifest" href="./manifest.webmanifest?v=2">
@@ -17,20 +15,14 @@
 
   <title>STOCK POINT | 株式取引</title>
 
-  <!-- CSS -->
   <link rel="stylesheet" href="style.css">
 
-  <!-- 外部ライブラリ -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
-  <!-- メインJavaScript -->
   <script src="app.js" defer></script>
 </head>
 
 <body>
-
-  <!-- ヘッダー -->
   <header class="topbar">
     <a class="brand" href="#" aria-label="STOCK POINT ホーム">
       <span class="brand-mark">SP</span>
@@ -48,18 +40,14 @@
   </header>
 
   <main class="page">
-
     <div id="global-message" class="global-message hidden" role="status"></div>
 
     <div id="config-warning" class="notice warning hidden">
       Supabaseの接続設定を確認してください。
     </div>
 
-    <!-- ログイン画面 -->
     <section id="auth-panel" class="auth-layout">
-
       <div class="auth-intro">
-
         <div class="market-label">
           <span class="live-dot"></span>
           STOCK POINT MARKET
@@ -81,12 +69,10 @@
             <strong>30</strong>
             <span>上場銘柄</span>
           </div>
-
           <div>
             <strong>SP30</strong>
             <span>市場指数</span>
           </div>
-
           <div>
             <strong>24/7</strong>
             <span>仮想市場</span>
@@ -96,24 +82,15 @@
         <p class="small-note">
           ※ 実際のお金や証券口座は使用しません。
         </p>
-
       </div>
 
-      <!-- ログイン -->
       <section class="login-box">
-
         <div class="box-kicker">MEMBER LOGIN</div>
-
         <h2>ログイン</h2>
-
-        <p class="subtext">
-          登録済みのアカウントでログインしてください。
-        </p>
+        <p class="subtext">登録済みのアカウントでログインしてください。</p>
 
         <form id="login-form">
-
           <label for="email">メールアドレス</label>
-
           <input
             id="email"
             type="email"
@@ -123,7 +100,6 @@
           >
 
           <label for="password">パスワード</label>
-
           <input
             id="password"
             type="password"
@@ -137,39 +113,28 @@
           </button>
 
           <p id="login-message" class="form-message" aria-live="polite"></p>
-
         </form>
 
         <div class="login-foot">
           アカウントの新規登録は管理者の案内に従ってください。
         </div>
-
       </section>
-
     </section>
 
-    <!-- メインアプリ -->
     <section id="app-panel" class="hidden">
-
-      <!-- 市場情報 -->
       <div class="market-strip">
-
         <div>
           <span class="market-label">MARKET INFORMATION</span>
           <strong>株式マーケット</strong>
         </div>
-
         <div class="market-strip-right">
           <span class="live-dot"></span>
           仮想市場 稼働中
           <small id="last-updated">---</small>
         </div>
-
       </div>
 
-      <!-- 資産情報 -->
       <section class="asset-grid">
-
         <article class="asset-card asset-primary">
           <span>利用可能ポイント</span>
           <strong id="cash-value">—</strong>
@@ -191,23 +156,45 @@
         <article class="asset-card">
           <span>評価損益</span>
           <strong id="profit-value">—</strong>
-          <small>初期ポイント 10,000 pt 基準</small>
+          <small>初期ポイント 100,000 pt 基準</small>
         </article>
-
       </section>
 
-      <!-- 管理者専用市場指数 -->
-      <section id="admin-index-card" class="panel admin-panel hidden">
-
+      <!-- 株主優待券 -->
+      <section class="panel benefit-panel">
         <div class="panel-heading">
+          <div>
+            <span class="eyebrow">SHAREHOLDER BENEFITS</span>
+            <h2>株主優待券</h2>
+          </div>
+          <span class="count-badge">100株以上限定</span>
+        </div>
 
+        <p class="subtext">
+          対象企業の株式を100株以上保有すると、
+          企業ごとに1日1回、株主優待券を受け取れます。
+          受取回数は日本時間の午前0時にリセットされます。
+        </p>
+
+        <div id="benefit-list" class="benefit-list">
+          <p class="empty">優待情報を読み込んでいます。</p>
+        </div>
+
+        <h3 class="benefit-history-title">優待券の受取履歴</h3>
+        <div id="benefit-history" class="benefit-history">
+          <p class="empty">履歴を読み込んでいます。</p>
+        </div>
+
+        <p id="benefit-message" class="form-message" aria-live="polite"></p>
+      </section>
+
+      <section id="admin-index-card" class="panel admin-panel hidden">
+        <div class="panel-heading">
           <div>
             <span class="eyebrow">MARKET INDEX / ADMIN</span>
             <h2>SP30 市場指数</h2>
           </div>
-
           <span class="admin-badge">管理者専用</span>
-
         </div>
 
         <div class="index-line">
@@ -218,30 +205,20 @@
         <div class="chart-holder index-chart">
           <canvas id="sp30-chart"></canvas>
         </div>
-
       </section>
 
-      <!-- 株式一覧・注文 -->
       <div class="content-grid">
-
-        <!-- 株式一覧 -->
         <section class="panel market-panel">
-
           <div class="panel-heading">
-
             <div>
               <span class="eyebrow">LISTED COMPANIES</span>
               <h2>国内株式一覧</h2>
             </div>
-
             <span class="count-badge" id="stock-count">30 銘柄</span>
-
           </div>
 
           <div class="table-scroll">
-
             <table class="data-table">
-
               <thead>
                 <tr>
                   <th>銘柄</th>
@@ -251,22 +228,14 @@
                   <th>注文</th>
                 </tr>
               </thead>
-
               <tbody id="stocks-body">
-                <tr>
-                  <td colspan="5" class="empty">読み込み中…</td>
-                </tr>
+                <tr><td colspan="5" class="empty">読み込み中…</td></tr>
               </tbody>
-
             </table>
-
           </div>
-
         </section>
 
-        <!-- 注文画面 -->
         <aside class="panel order-panel">
-
           <div class="panel-heading">
             <div>
               <span class="eyebrow">TRADE ORDER</span>
@@ -275,29 +244,22 @@
           </div>
 
           <form id="trade-form">
-
             <label for="trade-stock">銘柄</label>
-
             <select id="trade-stock" required></select>
 
             <div class="trade-tabs">
-
               <label>
                 <input type="radio" name="side" value="buy" checked>
                 <span>現物買い</span>
               </label>
-
               <label>
                 <input type="radio" name="side" value="sell">
                 <span>売却</span>
               </label>
-
             </div>
 
             <label for="quantity">注文株数</label>
-
             <div class="quantity-wrap">
-
               <input
                 id="quantity"
                 type="number"
@@ -307,9 +269,7 @@
                 value="1"
                 required
               >
-
               <span>株</span>
-
             </div>
 
             <div class="estimate-row">
@@ -317,11 +277,7 @@
               <strong id="estimate">—</strong>
             </div>
 
-            <button
-              id="trade-submit"
-              class="btn btn-primary btn-wide"
-              type="submit"
-            >
+            <button id="trade-submit" class="btn btn-primary btn-wide" type="submit">
               注文を確定
             </button>
 
@@ -331,50 +287,31 @@
               注文は仮想ポイントで処理されます。
               確定前に銘柄・株数・金額を確認してください。
             </p>
-
           </form>
-
         </aside>
-
       </div>
 
-      <!-- 株価チャート -->
       <section class="panel chart-panel">
-
         <div class="panel-heading">
-
           <div>
             <span class="eyebrow">PRICE CHART</span>
             <h2>銘柄別 株価チャート</h2>
           </div>
-
-          <select
-            id="stock-chart-select"
-            class="chart-select"
-            aria-label="チャート銘柄"
-          ></select>
-
+          <select id="stock-chart-select" class="chart-select" aria-label="チャート銘柄"></select>
         </div>
 
         <p id="stock-chart-message" class="subtext">
           株価履歴を読み込みます。
         </p>
-
-        <p id="stock-chart-updated" class="chart-updated">
-          最新履歴：---
-        </p>
+        <p id="stock-chart-updated" class="chart-updated">最新履歴：---</p>
 
         <div class="chart-holder">
           <canvas id="stock-price-chart"></canvas>
         </div>
-
       </section>
 
-      <!-- 保有銘柄・市場情報 -->
       <div class="lower-grid">
-
         <section class="panel">
-
           <div class="panel-heading">
             <div>
               <span class="eyebrow">YOUR PORTFOLIO</span>
@@ -383,9 +320,7 @@
           </div>
 
           <div class="table-scroll">
-
             <table class="data-table">
-
               <thead>
                 <tr>
                   <th>銘柄</th>
@@ -394,22 +329,14 @@
                   <th class="num">評価額</th>
                 </tr>
               </thead>
-
               <tbody id="holdings-body">
-                <tr>
-                  <td colspan="4" class="empty">読み込み中…</td>
-                </tr>
+                <tr><td colspan="4" class="empty">読み込み中…</td></tr>
               </tbody>
-
             </table>
-
           </div>
-
         </section>
 
-        <!-- お知らせ -->
         <section class="panel">
-
           <div class="panel-heading">
             <div>
               <span class="eyebrow">MARKET INFORMATION</span>
@@ -418,37 +345,27 @@
           </div>
 
           <div class="notice-list">
-
             <div class="notice-item">
               <b>株価更新</b>
-              <p>
-                株価はSupabaseの自動更新処理に従って変動します。
-              </p>
+              <p>株価はSupabaseの自動更新処理に従って変動します。</p>
             </div>
-
             <div class="notice-item">
               <b>取引について</b>
-              <p>
-                STOCK POINTは学習・シミュレーション用の仮想市場です。
-              </p>
+              <p>STOCK POINTは学習・シミュレーション用の仮想市場です。</p>
             </div>
-
+            <div class="notice-item">
+              <b>株主優待について</b>
+              <p>100株以上保有している企業から、1日1回優待券を受け取れます。</p>
+            </div>
             <div class="notice-item">
               <b>メンテナンス</b>
-              <p>
-                メンテナンス中は一時的に取引やデータ表示ができない場合があります。
-              </p>
+              <p>メンテナンス中は一時的に取引やデータ表示ができない場合があります。</p>
             </div>
-
           </div>
-
         </section>
-
       </div>
 
-      <!-- 取引履歴 -->
       <section class="panel history-panel">
-
         <div class="panel-heading">
           <div>
             <span class="eyebrow">TRADE HISTORY</span>
@@ -457,9 +374,7 @@
         </div>
 
         <div class="table-scroll">
-
           <table class="data-table">
-
             <thead>
               <tr>
                 <th>日時</th>
@@ -471,32 +386,22 @@
                 <th class="num">約定金額</th>
               </tr>
             </thead>
-
             <tbody id="history-body">
-              <tr>
-                <td colspan="7" class="empty">読み込み中…</td>
-              </tr>
+              <tr><td colspan="7" class="empty">読み込み中…</td></tr>
             </tbody>
-
           </table>
-
         </div>
 
         <p id="admin-note" class="admin-note hidden">
           管理者モード：全利用者の取引履歴を表示しています。
         </p>
-
       </section>
-
     </section>
 
-    <!-- フッター -->
     <footer>
       <span>STOCK POINT — VIRTUAL STOCK MARKET</span>
       <span>本サービスは株式取引の学習用シミュレーションです。</span>
     </footer>
-
   </main>
-
 </body>
 </html>
