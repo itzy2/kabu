@@ -717,9 +717,7 @@ table {
   margin-bottom:6px;
 }
 
-/* ==========================================
-   株主優待券
-========================================== */
+/* 株主優待券 */
 
 .benefit-panel {
   margin-top:0;
@@ -791,6 +789,26 @@ table {
 .benefit-history .data-table th,
 .benefit-history .data-table td {
   padding:11px 13px;
+}
+
+.benefit-print-button {
+  border:1px solid #cbd5df;
+  border-radius:4px;
+  background:#fff;
+  color:var(--navy);
+  padding:7px 12px;
+  font-size:11px;
+  font-weight:700;
+}
+
+.benefit-print-button:hover {
+  background:#f0f3f6;
+}
+
+/* 印刷用エリア：通常画面では表示しない */
+
+#benefit-print-area {
+  display:none;
 }
 
 footer {
@@ -963,5 +981,163 @@ footer {
 
   .benefit-item button {
     width:100%;
+  }
+}
+
+/* ==========================================
+   株主優待券の印刷設定
+   印刷時は優待券以外を完全に非表示にする
+========================================== */
+
+@page {
+  size:A4 portrait;
+  margin:15mm;
+}
+
+@media print {
+
+  html,
+  body {
+    width:100%!important;
+    min-width:0!important;
+    height:auto!important;
+    margin:0!important;
+    padding:0!important;
+    background:#fff!important;
+    color:#111!important;
+    -webkit-print-color-adjust:exact;
+    print-color-adjust:exact;
+  }
+
+  body * {
+    visibility:hidden!important;
+  }
+
+  #benefit-print-area,
+  #benefit-print-area * {
+    visibility:visible!important;
+  }
+
+  #benefit-print-area {
+    display:block!important;
+    position:absolute!important;
+    left:0!important;
+    top:0!important;
+    width:100%!important;
+    height:auto!important;
+    margin:0!important;
+    padding:0!important;
+    background:#fff!important;
+    color:#111!important;
+    overflow:visible!important;
+  }
+
+  #benefit-print-area .print-coupon {
+    display:block!important;
+    width:100%!important;
+    max-width:180mm!important;
+    min-height:105mm!important;
+    margin:15mm auto!important;
+    padding:12mm!important;
+    border:2px solid #071426!important;
+    background:#fff!important;
+    color:#111!important;
+    page-break-inside:avoid!important;
+    break-inside:avoid!important;
+    font-family:"Noto Sans JP",sans-serif!important;
+  }
+
+  #benefit-print-area .print-coupon-header {
+    display:flex!important;
+    justify-content:space-between!important;
+    align-items:center!important;
+    padding-bottom:8mm!important;
+    border-bottom:2px solid #c92335!important;
+  }
+
+  #benefit-print-area .print-brand {
+    font-size:12px!important;
+    font-weight:800!important;
+    letter-spacing:2px!important;
+    color:#071426!important;
+  }
+
+  #benefit-print-area .print-brand small {
+    display:block!important;
+    margin-top:2mm!important;
+    font-size:8px!important;
+    color:#738395!important;
+  }
+
+  #benefit-print-area .print-title {
+    margin:10mm 0 8mm!important;
+    text-align:center!important;
+    font-size:25px!important;
+    font-weight:800!important;
+    letter-spacing:4px!important;
+    color:#071426!important;
+  }
+
+  #benefit-print-area .print-company {
+    margin:8mm 0!important;
+    padding:6mm!important;
+    text-align:center!important;
+    background:#f1f3f6!important;
+    border:1px solid #dfe5eb!important;
+    font-size:20px!important;
+    font-weight:800!important;
+    color:#071426!important;
+  }
+
+  #benefit-print-area .print-benefit {
+    margin:8mm 0!important;
+    padding:6mm!important;
+    border:1px solid #dfe5eb!important;
+    text-align:center!important;
+    font-size:15px!important;
+    line-height:1.8!important;
+    color:#182b3d!important;
+  }
+
+  #benefit-print-area .print-details {
+    width:100%!important;
+    margin-top:8mm!important;
+    border-collapse:collapse!important;
+  }
+
+  #benefit-print-area .print-details th,
+  #benefit-print-area .print-details td {
+    padding:4mm!important;
+    border-bottom:1px solid #dfe5eb!important;
+    text-align:left!important;
+    font-size:11px!important;
+    color:#182b3d!important;
+  }
+
+  #benefit-print-area .print-details th {
+    width:35%!important;
+    background:#f1f3f6!important;
+  }
+
+  #benefit-print-area .print-note {
+    margin-top:8mm!important;
+    padding-top:4mm!important;
+    border-top:1px solid #dfe5eb!important;
+    font-size:9px!important;
+    line-height:1.7!important;
+    color:#738395!important;
+  }
+
+  #benefit-print-area .print-coupon-number {
+    font-size:10px!important;
+    color:#738395!important;
+    text-align:right!important;
+  }
+
+  .topbar,
+  .page,
+  footer,
+  button {
+    display:none!important;
   }
 }
