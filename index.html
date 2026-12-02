@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
-  <!-- PWA・スマートフォン設定 -->
   <link rel="icon" type="image/png" href="./icon-192.png?v=2">
   <link rel="apple-touch-icon" href="./icon-192.png?v=2">
   <link rel="manifest" href="./manifest.webmanifest?v=2">
@@ -18,8 +17,11 @@
 
   <link rel="stylesheet" href="style.css">
 
-  <!-- 印刷専用設定 -->
   <style>
+    #benefit-print-area {
+      display: none;
+    }
+
     @media print {
       @page {
         size: A4 portrait;
@@ -38,8 +40,8 @@
       body.printing-benefit #benefit-print-area {
         display: block !important;
         position: absolute !important;
-        left: 0 !important;
         top: 0 !important;
+        left: 0 !important;
         width: 100% !important;
         margin: 0 !important;
         padding: 0 !important;
@@ -54,45 +56,71 @@
         padding: 18mm 12mm !important;
         border: 2px solid #172b45 !important;
         text-align: center !important;
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
         background: #fff !important;
         color: #111 !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+      }
+
+      body.printing-benefit .benefit-print-brand {
+        font-size: 13pt !important;
+        font-weight: bold !important;
+        letter-spacing: 2px !important;
+      }
+
+      body.printing-benefit .benefit-print-subtitle {
+        font-size: 10pt !important;
+        letter-spacing: 1px !important;
       }
 
       body.printing-benefit .benefit-print-card h1 {
         font-size: 25pt !important;
-        margin: 0 0 12mm !important;
+        margin: 12mm 0 !important;
       }
 
-      body.printing-benefit .benefit-print-card h2 {
-        font-size: 19pt !important;
-        margin: 8mm 0 !important;
-      }
-
-      body.printing-benefit .benefit-print-card p {
-        font-size: 12pt !important;
-        line-height: 2 !important;
-      }
-
-      body.printing-benefit .benefit-print-card .benefit-company {
+      body.printing-benefit .benefit-company {
         font-size: 23pt !important;
         font-weight: bold !important;
         margin: 12mm 0 !important;
       }
 
-      body.printing-benefit .benefit-print-card .benefit-number {
-        font-size: 11pt !important;
+      body.printing-benefit .benefit-print-detail {
+        margin: 10mm auto !important;
+        max-width: 125mm !important;
+        text-align: left !important;
+        font-size: 12pt !important;
+        line-height: 2 !important;
+      }
+
+      body.printing-benefit .benefit-print-detail p {
+        display: flex !important;
+        justify-content: space-between !important;
+        gap: 10mm !important;
+        border-bottom: 1px solid #ddd !important;
+        padding: 3mm 0 !important;
+      }
+
+      body.printing-benefit .benefit-print-number {
         margin-top: 12mm !important;
+        font-size: 11pt !important;
+      }
+
+      body.printing-benefit .benefit-print-footer,
+      body.printing-benefit .benefit-print-notice {
+        margin-top: 8mm !important;
+        font-size: 9pt !important;
+        line-height: 1.7 !important;
+      }
+
+      body.printing-benefit .benefit-print-divider {
+        width: 35mm !important;
+        margin: 8mm auto !important;
+        border-top: 2px solid #172b45 !important;
       }
 
       body.printing-benefit .no-print {
         display: none !important;
       }
-    }
-
-    #benefit-print-area {
-      display: none;
     }
   </style>
 
@@ -102,8 +130,6 @@
 </head>
 
 <body>
-
-  <!-- ヘッダー -->
   <header class="topbar">
     <a class="brand" href="#" aria-label="STOCK POINT ホーム">
       <span class="brand-mark">SP</span>
@@ -121,16 +147,13 @@
   </header>
 
   <main class="page">
-
     <div id="global-message" class="global-message hidden" role="status"></div>
 
     <div id="config-warning" class="notice warning hidden">
       Supabaseの接続設定を確認してください。
     </div>
 
-    <!-- ログイン画面 -->
     <section id="auth-panel" class="auth-layout">
-
       <div class="auth-intro">
         <div class="market-label">
           <span class="live-dot"></span>
@@ -168,7 +191,6 @@
         </p>
       </div>
 
-      <!-- ログイン -->
       <section class="login-box">
         <div class="box-kicker">MEMBER LOGIN</div>
         <h2>ログイン</h2>
@@ -209,10 +231,7 @@
       </section>
     </section>
 
-    <!-- メインアプリ -->
     <section id="app-panel" class="hidden">
-
-      <!-- 市場情報 -->
       <div class="market-strip">
         <div>
           <span class="market-label">MARKET INFORMATION</span>
@@ -226,7 +245,6 @@
         </div>
       </div>
 
-      <!-- 資産情報 -->
       <section class="asset-grid">
         <article class="asset-card asset-primary">
           <span>利用可能ポイント</span>
@@ -253,7 +271,6 @@
         </article>
       </section>
 
-      <!-- 管理者専用市場指数 -->
       <section id="admin-index-card" class="panel admin-panel hidden">
         <div class="panel-heading">
           <div>
@@ -273,10 +290,7 @@
         </div>
       </section>
 
-      <!-- 株式一覧・注文 -->
       <div class="content-grid">
-
-        <!-- 株式一覧 -->
         <section class="panel market-panel">
           <div class="panel-heading">
             <div>
@@ -297,7 +311,6 @@
                   <th>注文</th>
                 </tr>
               </thead>
-
               <tbody id="stocks-body">
                 <tr>
                   <td colspan="5" class="empty">読み込み中…</td>
@@ -307,7 +320,6 @@
           </div>
         </section>
 
-        <!-- 注文画面 -->
         <aside class="panel order-panel">
           <div class="panel-heading">
             <div>
@@ -351,11 +363,7 @@
               <strong id="estimate">—</strong>
             </div>
 
-            <button
-              id="trade-submit"
-              class="btn btn-primary btn-wide"
-              type="submit"
-            >
+            <button id="trade-submit" class="btn btn-primary btn-wide" type="submit">
               注文を確定
             </button>
 
@@ -369,7 +377,6 @@
         </aside>
       </div>
 
-      <!-- 株価チャート -->
       <section class="panel chart-panel">
         <div class="panel-heading">
           <div>
@@ -377,11 +384,7 @@
             <h2>銘柄別 株価チャート</h2>
           </div>
 
-          <select
-            id="stock-chart-select"
-            class="chart-select"
-            aria-label="チャート銘柄"
-          ></select>
+          <select id="stock-chart-select" class="chart-select" aria-label="チャート銘柄"></select>
         </div>
 
         <p id="stock-chart-message" class="subtext">
@@ -397,9 +400,7 @@
         </div>
       </section>
 
-      <!-- 保有銘柄・市場情報 -->
       <div class="lower-grid">
-
         <section class="panel">
           <div class="panel-heading">
             <div>
@@ -418,7 +419,6 @@
                   <th class="num">評価額</th>
                 </tr>
               </thead>
-
               <tbody id="holdings-body">
                 <tr>
                   <td colspan="4" class="empty">読み込み中…</td>
@@ -428,7 +428,6 @@
           </div>
         </section>
 
-        <!-- お知らせ -->
         <section class="panel">
           <div class="panel-heading">
             <div>
@@ -456,9 +455,7 @@
         </section>
       </div>
 
-      <!-- 株主優待券 -->
       <section id="benefits-panel" class="panel benefits-panel">
-
         <div class="panel-heading">
           <div>
             <span class="eyebrow">SHAREHOLDER BENEFITS</span>
@@ -468,8 +465,9 @@
         </div>
 
         <p class="subtext">
-          各企業の株式を100株以上保有している場合、
-          企業ごとに1日1回、株主優待券を受け取れます。
+          STOCK POINTに登録されている全企業が対象です。
+          各企業の株式を100株以上保有すると、企業ごとに日本時間の1日1回、
+          仮想株主優待券を受け取れます。
         </p>
 
         <p id="benefit-message" class="form-message" aria-live="polite"></p>
@@ -484,12 +482,9 @@
                 <th>操作</th>
               </tr>
             </thead>
-
             <tbody id="benefits-body">
               <tr>
-                <td colspan="4" class="empty">
-                  優待情報を読み込み中…
-                </td>
+                <td colspan="4" class="empty">優待情報を読み込み中…</td>
               </tr>
             </tbody>
           </table>
@@ -513,12 +508,9 @@
                   <th>印刷</th>
                 </tr>
               </thead>
-
               <tbody id="benefit-claims-body">
                 <tr>
-                  <td colspan="4" class="empty">
-                    受け取った優待券はありません。
-                  </td>
+                  <td colspan="4" class="empty">受け取った優待券はありません。</td>
                 </tr>
               </tbody>
             </table>
@@ -526,16 +518,14 @@
         </div>
 
         <p class="order-caution">
-          ※ 優待券の受取条件は100株以上の保有です。
+          ※ 優待券の受取条件は同一企業の株式を100株以上保有していることです。
           同じ企業の優待券は日本時間の1日につき1回受け取れます。
+          ※ 本券はSTOCK POINT内の仮想特典であり、実店舗での割引・商品交換には使用できません。
         </p>
-
       </section>
 
-      <!-- 優待券印刷専用領域。JavaScriptで選択した券を表示 -->
       <section id="benefit-print-area" aria-hidden="true"></section>
 
-      <!-- 取引履歴 -->
       <section class="panel history-panel">
         <div class="panel-heading">
           <div>
@@ -557,7 +547,6 @@
                 <th class="num">約定金額</th>
               </tr>
             </thead>
-
             <tbody id="history-body">
               <tr>
                 <td colspan="7" class="empty">読み込み中…</td>
@@ -570,31 +559,12 @@
           管理者モード：全利用者の取引履歴を表示しています。
         </p>
       </section>
-
     </section>
 
-    <!-- フッター -->
     <footer>
       <span>STOCK POINT — VIRTUAL STOCK MARKET</span>
       <span>本サービスは株式取引の学習用シミュレーションです。</span>
     </footer>
-
   </main>
-
-  <script>
-    /*
-      印刷終了後に通常画面へ戻すための共通処理。
-      優待券の内容生成と印刷ボタンの処理は app.js 側で行います。
-    */
-    window.addEventListener("afterprint", function () {
-      document.body.classList.remove("printing-benefit");
-      const area = document.getElementById("benefit-print-area");
-      if (area) {
-        area.innerHTML = "";
-        area.setAttribute("aria-hidden", "true");
-      }
-    });
-  </script>
-
 </body>
 </html>
