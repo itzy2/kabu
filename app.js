@@ -1,7 +1,8 @@
+
 /* ==================================================
    STOCK POINT
    ログイン・株式取引・管理者表示・株主優待券
-   全企業対応 / 個別印刷対応 完全版
+   全企業対応 / 24日分割給付 / A4個別印刷 完全版
 ================================================== */
 
 const SUPABASE_URL = "https://hxrtpftlklgwesvanlpk.supabase.co";
@@ -9,6 +10,7 @@ const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_b1tG9o1bXMzZBXGHBJZhZA_Ak-KYmnZ
 
 const INITIAL_POINTS = 10000;
 const REFRESH_INTERVAL = 30000;
+const BENEFIT_DAYS = 24;
 
 let db = null;
 let currentUser = null;
@@ -18,7 +20,11 @@ let stockList = [];
 let holdingList = [];
 let profileList = [];
 let transactionList = [];
+
 let benefitClaimList = [];
+let benefitRuleList = [];
+let benefitInstallmentList = [];
+let benefitEntitlementList = [];
 
 let refreshTimer = null;
 let isLoading = false;
@@ -167,7 +173,6 @@ async function initializeApp() {
     }
   } catch (e) {
     console.error("初期認証エラー:", e);
-
     setMessage(
       "login-message",
       friendlyError(e, "ログイン状態を確認できませんでした。")
@@ -220,15 +225,10 @@ async function handleLogin(event) {
 
     await handleSession(data.session);
 
-    setMessage(
-      "login-message",
-      "ログインしました。",
-      true
-    );
+    setMessage("login-message", "ログインしました。", true);
 
   } catch (e) {
     console.error("ログインエラー:", e);
-
     setMessage(
       "login-message",
       friendlyError(e, "ログインできませんでした。")
@@ -270,7 +270,6 @@ async function handleLogout() {
 
   } catch (e) {
     console.error("ログアウトエラー:", e);
-
     showGlobalMessage(
       friendlyError(e, "ログアウトできませんでした。"),
       true
@@ -366,7 +365,6 @@ async function handleSession(session) {
 
   } catch (e) {
     console.error("セッション処理エラー:", e);
-
     showGlobalMessage(
       friendlyError(e, "プロフィールを読み込めませんでした。"),
       true
@@ -386,7 +384,11 @@ function clearDashboard() {
   holdingList = [];
   profileList = [];
   transactionList = [];
+
   benefitClaimList = [];
+  benefitRuleList = [];
+  benefitInstallmentList = [];
+  benefitEntitlementList = [];
 
   [
     "stocks-body",
@@ -453,7 +455,7 @@ async function refreshDashboard(showNotice = false) {
       loadHoldings(),
       loadTransactions(),
       loadProfilesIfAdmin(),
-      loadBenefitClaims()
+      loadBenefitData()
     ]);
 
     renderDashboard();
@@ -473,7 +475,6 @@ async function refreshDashboard(showNotice = false) {
 
   } catch (e) {
     console.error("ダッシュボード更新エラー:", e);
-
     showGlobalMessage(
       friendlyError(e, "データを読み込めませんでした。"),
       true
@@ -550,6 +551,60 @@ async function loadTransactions() {
   if (error) throw error;
 
   transactionList = data || [];
+}
+
+/* ==================================================
+   優待データ取得
+================================================== */
+
+async function loadBenefitData() {
+  if (!currentUser) {
+    benefitClaimList = [];
+    benefitRuleList = [];
+    benefitInstallmentList = [];
+    benefitEntitlementList = [];
+    return;
+  }
+
+  const [
+    claimsResult,
+    rulesResult,
+    installmentsResult,
+    entitlementsResult
+  ] = await Promise.all([
+    db
+      .from("stock_benefit_claims")
+      .select("id,user_id,stock_id,stock_name,claim_date,benefit_date,benefit_name,claimed_at")
+      .eq("user_id", currentUser.id)
+      .order("claimed_at", { ascending: false })
+      .limit(100),
+
+    db
+      .from("stock_benefit_rules")
+      .select("stock_id,benefit_type,points_total,membership_tier,benefit_description,active")
+      .eq("active", true),
+
+    db
+      .from("stock_benefit_installments")
+      .select("id,claim_id,user_id,stock_id,installment_no,due_date,points_amount,paid_at")
+      .eq("user_id", currentUser.id)
+      .order("installment_no", { ascending: true }),
+
+    db
+      .from("stock_benefit_entitlements")
+      .select("id,claim_id,user_id,stock_id,membership_tier,benefit_description,granted_at")
+      .eq("user_id", currentUser.id)
+  ]);
+
+  if (claimsResult.error) throw claimsResult.error;
+  if (rulesResult.error) throw rulesResult.error;
+  if (installmentsResult.error) throw installmentsResult.error;
+  if (entitlementsResult.error) throw entitlementsResult.error;
+
+  benefitClaimList = claimsResult.data || [];
+  benefitRuleList = rulesResult.data || [];
+  benefitInstallmentList = installmentsResult.data || [];
+  benefitEntitlementList = entitlementsResult.data || [];
 }
 
 /* ==================================================
@@ -789,7 +844,7 @@ function renderHistory(byId) {
 }
 
 /* ==================================================
-   株主優待券
+   株主優待 共通関数
 ================================================== */
 
 function benefitToday() {
@@ -830,23 +885,81 @@ function formatBenefitDate(value) {
   }).format(d);
 }
 
-async function loadBenefitClaims() {
-  if (!currentUser) {
-    benefitClaimList = [];
-    return;
+function getBenefitRule(stockId) {
+  return benefitRuleList.find(
+    r => String(r.stock_id) === String(stockId)
+  );
+}
+
+function getClaimInstallments(claimId) {
+  return benefitInstallmentList.filter(
+    item => String(item.claim_id) === String(claimId)
+  );
+}
+
+function getClaimEntitlement(claimId) {
+  return benefitEntitlementList.find(
+    item => String(item.claim_id) === String(claimId)
+  );
+}
+
+function getBenefitDescription(rule) {
+  if (!rule) return "株主優待";
+
+  if (rule.benefit_description) {
+    return rule.benefit_description;
   }
 
-  const { data, error } = await db
-    .from("stock_benefit_claims")
-    .select("id,user_id,stock_id,benefit_date,benefit_name,claimed_at")
-    .eq("user_id", currentUser.id)
-    .order("claimed_at", { ascending: false })
-    .limit(100);
+  const points = Number(rule.points_total || 0);
+  const tier = rule.membership_tier;
 
-  if (error) throw error;
+  const parts = [];
 
-  benefitClaimList = data || [];
+  if (points > 0) {
+    parts.push(`${points.toLocaleString("ja-JP")}ポイント給付`);
+  }
+
+  if (tier === "premium") {
+    parts.push("プレミアム会員資格");
+  }
+
+  if (tier === "special") {
+    parts.push("特別会員資格");
+  }
+
+  return parts.join(" ＋ ") || "株主優待";
 }
+
+function getInstallmentSummary(claimId) {
+  const rows = getClaimInstallments(claimId);
+
+  const paidRows = rows.filter(row => row.paid_at);
+  const paidPoints = paidRows.reduce(
+    (sum, row) => sum + Number(row.points_amount || 0),
+    0
+  );
+
+  const totalPoints = rows.reduce(
+    (sum, row) => sum + Number(row.points_amount || 0),
+    0
+  );
+
+  const remainingPoints = Math.max(0, totalPoints - paidPoints);
+
+  return {
+    rows,
+    paidRows,
+    paidCount: paidRows.length,
+    totalCount: rows.length,
+    paidPoints,
+    totalPoints,
+    remainingPoints
+  };
+}
+
+/* ==================================================
+   株主優待 一覧表示
+================================================== */
 
 function renderBenefits(mine) {
   const body = $("benefits-body");
@@ -864,7 +977,10 @@ function renderBenefits(mine) {
 
   const claimedToday = new Set(
     benefitClaimList
-      .filter(c => String(c.benefit_date).slice(0, 10) === today)
+      .filter(c => {
+        const claimDate = c.claim_date || c.benefit_date;
+        return String(claimDate || "").slice(0, 10) === today;
+      })
       .map(c => String(c.stock_id))
   );
 
@@ -875,29 +991,33 @@ function renderBenefits(mine) {
     body.innerHTML = stockList.map(stock => {
       const id = String(stock.id);
       const quantity = holdingMap[id] || 0;
-      const eligible = quantity >= 100;
+      const rule = getBenefitRule(id);
+      const eligible = quantity >= 100 && Boolean(rule);
       const claimed = claimedToday.has(id);
 
       let buttonText = "100株以上で受取可能";
       let disabled = true;
-      let status = "対象外";
+      let status = quantity < 100 ? "100株未満" : "優待設定確認中";
       let buttonClass = "btn-light";
 
       if (eligible && claimed) {
         buttonText = "本日受取済み";
         status = "本日受取済み";
       } else if (eligible) {
-        buttonText = "優待券を受け取る";
+        buttonText = "優待を受け取る";
         disabled = false;
         status = "受取可能";
         buttonClass = "btn-primary";
       }
+
+      const description = getBenefitDescription(rule);
 
       return `
         <tr>
           <td class="stock-name">
             ${escapeHtml(stock.name)}
             <span class="stock-code">${escapeHtml(stock.id)}</span>
+            <div class="stock-code">${escapeHtml(description)}</div>
           </td>
           <td class="num">
             ${quantity.toLocaleString("ja-JP")} 株
@@ -920,7 +1040,7 @@ function renderBenefits(mine) {
 
   if (!benefitClaimList.length) {
     history.innerHTML =
-      '<tr><td colspan="4" class="empty">まだ優待券を受け取っていません。</td></tr>';
+      '<tr><td colspan="4" class="empty">まだ優待を受け取っていません。</td></tr>';
   } else {
     history.innerHTML = benefitClaimList.map(claim => {
       const stock = stockList.find(
@@ -928,13 +1048,21 @@ function renderBenefits(mine) {
       );
 
       const companyName =
-        stock?.name || claim.benefit_name || "企業名不明";
+        stock?.name || claim.stock_name || "企業名不明";
+
+      const claimDate =
+        claim.claim_date || claim.benefit_date || claim.claimed_at;
+
+      const summary = getInstallmentSummary(claim.id);
+      const progress = summary.totalCount
+        ? `${summary.paidCount}/${summary.totalCount}日給付済み`
+        : "会員資格特典";
 
       return `
         <tr>
           <td>${escapeHtml(companyName)}</td>
-          <td>${escapeHtml(formatBenefitDate(claim.benefit_date))}</td>
-          <td class="change-up">受取済み</td>
+          <td>${escapeHtml(formatBenefitDate(claimDate))}</td>
+          <td class="change-up">${escapeHtml(progress)}</td>
           <td>
             <button
               type="button"
@@ -963,7 +1091,7 @@ function renderBenefits(mine) {
 }
 
 /* ==================================================
-   優待券受取
+   優待受取
 ================================================== */
 
 async function claimBenefit(stockId, button) {
@@ -981,6 +1109,16 @@ async function claimBenefit(stockId, button) {
     return;
   }
 
+  const rule = getBenefitRule(stockId);
+
+  if (!rule) {
+    setMessage(
+      "benefit-message",
+      "この企業の優待内容が設定されていません。"
+    );
+    return;
+  }
+
   const quantity = myHoldings()
     .filter(h => String(h.stock_id) === String(stockId))
     .reduce((sum, h) => sum + Number(h.quantity || 0), 0);
@@ -988,14 +1126,18 @@ async function claimBenefit(stockId, button) {
   if (quantity < 100) {
     setMessage(
       "benefit-message",
-      "この優待券には100株以上の保有が必要です。"
+      "この優待には100株以上の保有が必要です。"
     );
     return;
   }
 
+  const description = getBenefitDescription(rule);
+
   if (!confirm(
-    `${stock.name} の株主優待券を受け取りますか？\n\n` +
-    "同じ企業の優待券は日本時間で1日1回までです。"
+    `${stock.name} の株主優待を受け取りますか？\n\n` +
+    `優待内容：${description}\n\n` +
+    "ポイント給付は24日間に分割されます。\n" +
+    "同じ企業の優待は日本時間で1日1回までです。"
   )) {
     return;
   }
@@ -1017,29 +1159,59 @@ async function claimBenefit(stockId, button) {
 
     if (!data?.success) {
       throw new Error(
-        data?.message || "優待券を受け取れませんでした。"
+        data?.message || data?.error || "優待を受け取れませんでした。"
       );
     }
 
-    await loadBenefitClaims();
-    renderBenefits(myHoldings());
+    /*
+      優待の初回給付が発生する場合があるため、
+      プロフィールのポイントも再取得する。
+    */
+    const { data: profile, error: profileError } = await db
+      .from("profiles")
+      .select("id,display_name,role,points")
+      .eq("id", currentUser.id)
+      .maybeSingle();
 
-    setMessage(
-      "benefit-message",
-      `${stock.name} の株主優待券を受け取りました。受取履歴から印刷できます。`,
-      true
-    );
+    if (profileError) throw profileError;
+    if (profile) currentProfile = profile;
+
+    await refreshDashboard();
+
+    const totalPoints = Number(data.total_points || 0);
+    const dailyPoints = Number(data.daily_points || 0);
+    const tier = data.membership_tier;
+
+    let resultText = `${stock.name} の優待を受け取りました。`;
+
+    if (totalPoints > 0) {
+      resultText +=
+        ` 合計${totalPoints.toLocaleString("ja-JP")}ポイントを24日間で給付します。`;
+      if (dailyPoints > 0) {
+        resultText += ` 初回給付の目安は${dailyPoints.toLocaleString("ja-JP")}ポイントです。`;
+      }
+    }
+
+    if (tier === "premium") {
+      resultText += " プレミアム会員資格が付与されました。";
+    } else if (tier === "special") {
+      resultText += " 特別会員資格が付与されました。";
+    }
+
+    resultText += " 受取履歴から優待券を印刷できます。";
+
+    setMessage("benefit-message", resultText, true);
 
   } catch (e) {
-    console.error("株主優待券エラー:", e);
+    console.error("株主優待エラー:", e);
 
     setMessage(
       "benefit-message",
-      friendlyError(e, "優待券の受け取りに失敗しました。")
+      friendlyError(e, "優待の受け取りに失敗しました。")
     );
 
     try {
-      await loadBenefitClaims();
+      await loadBenefitData();
       renderBenefits(myHoldings());
     } catch (loadError) {
       console.error("優待履歴再取得エラー:", loadError);
@@ -1049,14 +1221,14 @@ async function claimBenefit(stockId, button) {
     if (button && button.isConnected &&
         button.textContent === "受取処理中…") {
       button.disabled = false;
-      button.textContent = "優待券を受け取る";
+      button.textContent = "優待を受け取る";
     }
   }
 }
 
 /* ==================================================
    優待券印刷
-   独立した印刷画面を新規作成する方式
+   A4縦・1ページ・企業別特典表示
 ================================================== */
 
 function printBenefit(claimId) {
@@ -1081,17 +1253,71 @@ function printBenefit(claimId) {
     s => String(s.id) === String(claim.stock_id)
   );
 
+  const rule = getBenefitRule(claim.stock_id);
+
   const companyName =
-    stock?.name || claim.benefit_name || "企業名不明";
+    stock?.name || claim.stock_name || "企業名不明";
 
   const holderName =
     currentProfile?.display_name || "利用者";
 
-  const claimDate = formatBenefitDate(claim.benefit_date);
+  const claimDate =
+    claim.claim_date || claim.benefit_date || claim.claimed_at;
+
   const couponNumber =
     `SP-${String(claim.id).padStart(8, "0")}`;
 
-  // ポップアップを開く。開けなければ原因を案内する。
+  const description =
+    getBenefitDescription(rule) ||
+    claim.benefit_name ||
+    "株主優待";
+
+  const summary = getInstallmentSummary(claim.id);
+
+  const totalPoints = Number(
+    rule?.points_total || summary.totalPoints || 0
+  );
+
+  const paidPoints = summary.paidPoints;
+  const remainingPoints = Math.max(
+    0,
+    totalPoints - paidPoints
+  );
+
+  const paidCount = summary.paidCount;
+  const totalCount = summary.totalCount || BENEFIT_DAYS;
+  const remainingDays = Math.max(0, totalCount - paidCount);
+
+  const membershipTier =
+    rule?.membership_tier ||
+    getClaimEntitlement(claim.id)?.membership_tier ||
+    "";
+
+  let membershipText = "ポイント優待";
+
+  if (membershipTier === "premium") {
+    membershipText = "プレミアム会員資格";
+  } else if (membershipTier === "special") {
+    membershipText = "特別会員資格";
+  }
+
+  if (membershipTier && totalPoints > 0) {
+    membershipText += " ＋ ポイント優待";
+  }
+
+  const installmentRows = summary.rows
+    .slice()
+    .sort((a, b) =>
+      Number(a.installment_no) - Number(b.installment_no)
+    );
+
+  const firstDue = installmentRows[0]?.due_date;
+  const lastDue = installmentRows[installmentRows.length - 1]?.due_date;
+
+  const installmentText = totalPoints > 0
+    ? `${totalCount}日間分割給付`
+    : "ポイント分割給付なし";
+
   const printWindow = window.open(
     "",
     "_blank",
@@ -1122,120 +1348,204 @@ function printBenefit(claimId) {
   body {
     margin: 0;
     padding: 0;
-    background: #ffffff !important;
-    color: #000000 !important;
-    font-family: sans-serif;
+    background: #fff;
+    color: #111;
+    font-family:
+      "Noto Sans JP",
+      "Yu Gothic",
+      Meiryo,
+      sans-serif;
   }
 
   body {
-    padding: 24px;
+    padding: 22px;
   }
 
   .coupon {
     width: 100%;
-    max-width: 700px;
+    max-width: 720px;
     margin: 0 auto;
-    padding: 35px;
-    border: 3px solid #111111;
-    background: #ffffff !important;
-    color: #000000 !important;
+    padding: 30px;
+    border: 2px solid #17263b;
+    background: #fff;
   }
 
   .brand {
     text-align: center;
-    font-size: 15px;
-    font-weight: bold;
+    font-size: 14px;
+    font-weight: 800;
     letter-spacing: 3px;
   }
 
   .subtitle {
-    margin-top: 8px;
+    margin-top: 5px;
     text-align: center;
-    font-size: 11px;
+    font-size: 9px;
+    color: #667085;
     letter-spacing: 2px;
   }
 
   h1 {
-    margin: 28px 0;
+    margin: 22px 0 8px;
     text-align: center;
-    font-size: 30px;
-    color: #000000;
+    font-size: 28px;
+    letter-spacing: 5px;
+  }
+
+  .heading-line {
+    width: 55px;
+    height: 3px;
+    margin: 0 auto 22px;
+    background: #b42335;
   }
 
   .company {
-    margin: 25px 0;
-    padding: 20px 5px;
-    border-top: 1px solid #000000;
-    border-bottom: 1px solid #000000;
+    margin: 18px 0;
+    padding: 16px 8px;
+    border-top: 1px solid #cbd2dc;
+    border-bottom: 1px solid #cbd2dc;
     text-align: center;
-    font-size: 27px;
-    font-weight: bold;
-    color: #000000;
+    font-size: 24px;
+    font-weight: 800;
   }
 
-  .description {
-    font-size: 14px;
-    line-height: 1.9;
+  .benefit-label {
+    margin: 20px 0 8px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #667085;
+    letter-spacing: 1px;
+  }
+
+  .benefit-description {
+    padding: 15px;
+    border: 1px solid #d7dce4;
+    background: #f8fafc;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.7;
+    text-align: center;
   }
 
   .detail {
-    margin-top: 25px;
-    border-top: 1px solid #999999;
+    margin-top: 18px;
+    border-top: 1px solid #d7dce4;
   }
 
   .detail-row {
     display: flex;
     justify-content: space-between;
     gap: 15px;
-    padding: 12px 5px;
-    border-bottom: 1px solid #cccccc;
-    font-size: 14px;
+    padding: 9px 4px;
+    border-bottom: 1px solid #e5e7eb;
+    font-size: 12px;
+  }
+
+  .detail-row span {
+    color: #667085;
   }
 
   .detail-row strong {
     text-align: right;
+    font-weight: 700;
+  }
+
+  .progress-title {
+    margin-top: 20px;
+    font-size: 12px;
+    font-weight: 800;
+  }
+
+  .progress-box {
+    margin-top: 8px;
+    padding: 13px;
+    border: 1px solid #d7dce4;
+  }
+
+  .progress-main {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .progress-bar {
+    height: 8px;
+    margin-top: 9px;
+    overflow: hidden;
+    border-radius: 20px;
+    background: #e8edf3;
+  }
+
+  .progress-fill {
+    width: ${totalCount > 0
+      ? Math.min(100, paidCount / totalCount * 100)
+      : 0}%;
+    height: 100%;
+    background: #17263b;
+  }
+
+  .points-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .points-card {
+    padding: 10px 5px;
+    border: 1px solid #e1e5eb;
+    text-align: center;
+  }
+
+  .points-card span {
+    display: block;
+    margin-bottom: 5px;
+    font-size: 10px;
+    color: #667085;
+  }
+
+  .points-card strong {
+    font-size: 13px;
   }
 
   .number {
-    margin-top: 28px;
-    padding: 18px;
-    border: 2px solid #111111;
+    margin-top: 20px;
+    padding: 12px;
+    border: 1px solid #17263b;
     text-align: center;
-    font-size: 20px;
-    font-weight: bold;
-  }
-
-  .notice {
-    margin-top: 28px;
-    padding: 15px;
-    border: 1px solid #777777;
-    font-size: 12px;
-    line-height: 1.9;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 1px;
   }
 
   .footer {
-    margin-top: 25px;
+    margin-top: 18px;
+    padding-top: 12px;
+    border-top: 1px solid #d7dce4;
     text-align: center;
-    font-size: 12px;
-    letter-spacing: 2px;
+    font-size: 10px;
+    color: #667085;
+    letter-spacing: 1px;
   }
 
   .print-button {
     display: block;
-    margin: 25px auto;
-    padding: 13px 35px;
-    border: none;
+    margin: 22px auto;
+    padding: 12px 32px;
+    border: 0;
     border-radius: 5px;
-    background: #111111;
-    color: #ffffff;
-    font-size: 16px;
+    background: #17263b;
+    color: #fff;
+    font-size: 15px;
     cursor: pointer;
   }
 
   @media print {
     @page {
       size: A4 portrait;
-      margin: 15mm;
+      margin: 12mm;
     }
 
     html,
@@ -1243,8 +1553,8 @@ function printBenefit(claimId) {
       width: 100%;
       margin: 0;
       padding: 0;
-      background: #ffffff !important;
-      color: #000000 !important;
+      background: #fff !important;
+      color: #111 !important;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
@@ -1253,8 +1563,8 @@ function printBenefit(claimId) {
       width: 100%;
       max-width: none;
       margin: 0;
-      padding: 25px;
-      border: 2px solid #000000 !important;
+      padding: 20px;
+      border: 2px solid #17263b !important;
       page-break-inside: avoid;
       break-inside: avoid;
     }
@@ -1273,13 +1583,16 @@ function printBenefit(claimId) {
     <div class="subtitle">STOCK POINT SHAREHOLDER BENEFIT</div>
 
     <h1>株主優待券</h1>
-
-    <p class="description">
-      本券はSTOCK POINT内で発行された電子記録上の優待券です。
-    </p>
+    <div class="heading-line"></div>
 
     <div class="company">
       ${escapeHtml(companyName)}
+    </div>
+
+    <div class="benefit-label">BENEFIT DETAILS / 優待内容</div>
+
+    <div class="benefit-description">
+      ${escapeHtml(description)}
     </div>
 
     <div class="detail">
@@ -1290,32 +1603,86 @@ function printBenefit(claimId) {
       </div>
 
       <div class="detail-row">
-        <span>発行日</span>
-        <strong>${escapeHtml(claimDate)}</strong>
+        <span>銘柄コード</span>
+        <strong>${escapeHtml(claim.stock_id)}</strong>
       </div>
 
       <div class="detail-row">
-        <span>対象企業</span>
-        <strong>${escapeHtml(companyName)}</strong>
+        <span>受取日</span>
+        <strong>${escapeHtml(formatBenefitDate(claimDate))}</strong>
       </div>
 
       <div class="detail-row">
-        <span>発行条件</span>
-        <strong>100株以上保有</strong>
+        <span>受取条件</span>
+        <strong>受取時点で100株以上保有</strong>
       </div>
+
+      <div class="detail-row">
+        <span>優待種別</span>
+        <strong>${escapeHtml(membershipText)}</strong>
+      </div>
+
+      <div class="detail-row">
+        <span>給付方式</span>
+        <strong>${escapeHtml(installmentText)}</strong>
+      </div>
+
+      ${firstDue ? `
+        <div class="detail-row">
+          <span>初回給付予定日</span>
+          <strong>${escapeHtml(formatBenefitDate(firstDue))}</strong>
+        </div>
+      ` : ""}
+
+      ${lastDue ? `
+        <div class="detail-row">
+          <span>最終給付予定日</span>
+          <strong>${escapeHtml(formatBenefitDate(lastDue))}</strong>
+        </div>
+      ` : ""}
 
     </div>
+
+    ${totalPoints > 0 ? `
+      <div class="progress-title">ポイント給付状況</div>
+
+      <div class="progress-box">
+        <div class="progress-main">
+          <span>${paidCount}日 / ${totalCount}日 給付済み</span>
+          <span>残り${remainingDays}日</span>
+        </div>
+
+        <div class="progress-bar">
+          <div class="progress-fill"></div>
+        </div>
+
+        <div class="points-grid">
+          <div class="points-card">
+            <span>給付総額</span>
+            <strong>${totalPoints.toLocaleString("ja-JP")} pt</strong>
+          </div>
+
+          <div class="points-card">
+            <span>給付済み</span>
+            <strong>${paidPoints.toLocaleString("ja-JP")} pt</strong>
+          </div>
+
+          <div class="points-card">
+            <span>残り</span>
+            <strong>${remainingPoints.toLocaleString("ja-JP")} pt</strong>
+          </div>
+        </div>
+      </div>
+    ` : `
+      <div class="progress-title">会員資格</div>
+      <div class="progress-box">
+        ${escapeHtml(membershipText)}が優待として記録されています。
+      </div>
+    `}
 
     <div class="number">
       優待券番号<br>
       ${escapeHtml(couponNumber)}
-    </div>
-
-    <div class="notice">
-      【ご利用に関する重要なお知らせ】<br>
-      本券はSTOCK POINT内で発行された仮想優待券です。
-      実店舗での割引、商品交換、金銭との交換には対応していません。
-      実際の企業が発行する株主優待券ではありません。
     </div>
 
     <div class="footer">
@@ -1495,7 +1862,6 @@ async function handleTrade(event) {
 
   } catch (e) {
     console.error("売買エラー:", e);
-
     setMessage(
       "trade-message",
       friendlyError(e, "注文に失敗しました。")
@@ -1843,15 +2209,23 @@ function friendlyError(error, fallback) {
   }
 
   if (message.includes("100株以上")) {
-    return "この優待券には100株以上の保有が必要です。";
+    return "この優待には100株以上の保有が必要です。";
+  }
+
+  if (
+    message.includes("stock_benefit_rules") ||
+    message.includes("stock_benefit_installments") ||
+    message.includes("stock_benefit_entitlements")
+  ) {
+    return "株主優待用テーブルが見つからないか、列名・権限が一致していません。Supabaseの優待用SQLを確認してください。";
   }
 
   if (message.includes("claim_stock_benefit")) {
-    return "優待券の処理関数が見つからないか、実行権限がありません。Supabase SQLを確認してください。";
+    return "優待処理関数が見つからないか、実行権限がありません。Supabase SQLを確認してください。";
   }
 
   if (message.includes("stock_benefit_claims")) {
-    return "株主優待券の履歴テーブルが見つからないか、列名・権限が一致していません。";
+    return "株主優待の履歴テーブルが見つからないか、列名・権限が一致していません。";
   }
 
   if (message.includes("trade_stock")) {
