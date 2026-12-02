@@ -1,672 +1,1038 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#ffffff">
-  <meta name="description" content="STOCK POINT 株式取引サービス">
-  <title>STOCK POINT | 株式取引</title>
+
+  <title>STOCK POINT | 日本株式取引</title>
+
   <link rel="icon" type="image/png" href="./icon-192.png?v=2">
   <link rel="apple-touch-icon" href="./icon-192.png?v=2">
+
+  <meta name="theme-color" content="#071426">
+
+  <link rel="manifest" href="./manifest.webmanifest">
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <script>
+    (() => {
+      const saved = localStorage.getItem("stock-point-theme");
+      document.documentElement.dataset.theme =
+        saved === "light" ? "light" : "dark";
+    })();
+  </script>
+
   <style>
     :root {
-      --navy:#071426;
-      --ink:#172033;
-      --muted:#778296;
-      --line:#e7ebf0;
-      --bg:#f5f7fa;
-      --white:#fff;
-      --red:#c92335;
-      --green:#16845b;
-      --blue:#2463eb;
-      --shadow:0 8px 28px rgba(20,35,55,.06);
+      font-family: "DM Sans", "Noto Sans JP", sans-serif;
+      box-sizing: border-box;
     }
-    * { box-sizing:border-box; }
-    html { scroll-behavior:smooth; }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
     body {
-      margin:0;
-      background:var(--bg);
-      color:var(--ink);
-      font-family:"DM Sans","Noto Sans JP",sans-serif;
-      font-size:14px;
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      transition: background .2s, color .2s;
     }
-    button,input,select { font:inherit; }
-    button { cursor:pointer; }
-    button:disabled { opacity:.55; cursor:not-allowed; }
-    .hidden { display:none!important; }
-    .wrap { width:min(1180px,calc(100% - 32px)); margin:0 auto; }
 
-    header {
-      background:#fff;
-      border-bottom:1px solid var(--line);
-      position:sticky;
-      top:0;
-      z-index:10;
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #071426;
+      --panel: #101f35;
+      --panel2: #152740;
+      --input: #0b192c;
+      --border: #263a54;
+      --text: #f3f6fb;
+      --muted: #9aabc0;
+      --accent: #4c91ff;
+      --accent2: #2469d8;
+      --green: #31c48d;
+      --red: #ff6474;
+      --shadow: 0 12px 35px rgba(0,0,0,.20);
+      --table-head: #172b44;
     }
-    .header-inner {
-      height:68px;
-      display:flex;
-      align-items:center;
-      justify-content:space-between;
-      gap:16px;
+
+    html[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f2f4f7;
+      --panel: #ffffff;
+      --panel2: #f7f9fc;
+      --input: #ffffff;
+      --border: #dce2e9;
+      --text: #172033;
+      --muted: #697586;
+      --accent: #2563eb;
+      --accent2: #174fc4;
+      --green: #07865c;
+      --red: #d92d43;
+      --shadow: 0 8px 25px rgba(20,35,55,.07);
+      --table-head: #edf1f6;
     }
+
+    button, input, select {
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .container {
+      width: min(1500px, 100%);
+      margin: auto;
+      padding: 22px;
+    }
+
+    /* ヘッダー */
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+      margin-bottom: 22px;
+      flex-wrap: wrap;
+    }
+
     .brand {
-      font-size:21px;
-      font-weight:800;
-      letter-spacing:.04em;
-      color:var(--navy);
+      display: flex;
+      align-items: center;
+      gap: 13px;
     }
-    .brand span { color:var(--red); }
+
+    .brand-icon {
+      width: 45px;
+      height: 45px;
+      display: grid;
+      place-items: center;
+      border-radius: 13px;
+      background: var(--accent);
+      color: white;
+      font-size: 21px;
+      font-weight: 800;
+    }
+
+    .brand h1 {
+      font-size: 21px;
+      margin: 0;
+      font-weight: 800;
+      letter-spacing: .5px;
+    }
+
+    .brand small {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+      margin-top: 3px;
+    }
+
     .header-actions {
-      display:flex;
-      align-items:center;
-      gap:10px;
-    }
-    .muted { color:var(--muted); }
-
-    main { padding:28px 0 60px; }
-    .page-title {
-      display:flex;
-      align-items:flex-end;
-      justify-content:space-between;
-      gap:16px;
-      margin:0 0 20px;
-    }
-    .page-title h1 {
-      font-size:25px;
-      margin:0;
-      font-weight:800;
-      letter-spacing:.01em;
-    }
-    .page-title p {
-      margin:5px 0 0;
-      color:var(--muted);
-    }
-    .panel,.card {
-      background:#fff;
-      border:1px solid var(--line);
-      border-radius:14px;
-      box-shadow:var(--shadow);
-    }
-    .panel {
-      padding:22px;
-      margin-bottom:18px;
-    }
-    .panel h2 {
-      font-size:17px;
-      margin:0 0 16px;
-    }
-    .panel-head {
-      display:flex;
-      align-items:center;
-      justify-content:space-between;
-      gap:12px;
-      margin-bottom:14px;
-    }
-    .panel-head h2 { margin:0; }
-    .section-label {
-      font-size:11px;
-      letter-spacing:.12em;
-      font-weight:800;
-      color:var(--muted);
-      margin-bottom:5px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
-    .auth-wrap {
-      max-width:440px;
-      margin:50px auto;
+    .theme-switch {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      border-radius: 12px;
     }
-    .auth-panel { padding:28px; }
-    .auth-panel h1 {
-      margin:0 0 6px;
-      font-size:24px;
+
+    .theme-button {
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 13px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
     }
-    .auth-panel p {
-      color:var(--muted);
-      margin:0 0 22px;
-    }
-    .field {
-      display:grid;
-      gap:7px;
-      margin-bottom:14px;
-    }
-    .field label {
-      font-size:12px;
-      font-weight:700;
-      color:#596579;
-    }
-    .field input,.field select {
-      width:100%;
-      height:44px;
-      border:1px solid #dce2e9;
-      border-radius:9px;
-      padding:0 12px;
-      background:#fff;
-      color:var(--ink);
-      outline:none;
-    }
-    .field input:focus,.field select:focus {
-      border-color:var(--blue);
-      box-shadow:0 0 0 3px rgba(36,99,235,.1);
+
+    .theme-button.active {
+      background: var(--accent);
+      color: white;
     }
 
     .btn {
-      border:0;
-      border-radius:9px;
-      padding:10px 15px;
-      font-weight:700;
-      transition:.15s;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 14px;
+      background: var(--panel2);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 700;
     }
+
+    .btn:hover {
+      filter: brightness(1.08);
+    }
+
     .btn-primary {
-      background:var(--navy);
-      color:#fff;
+      border: 0;
+      background: var(--accent);
+      color: white;
     }
-    .btn-primary:hover { background:#142d4c; }
-    .btn-light {
-      background:#f0f3f7;
-      color:#253247;
-    }
-    .btn-outline {
-      background:#fff;
-      border:1px solid var(--line);
-      color:var(--ink);
-    }
+
     .btn-danger {
-      background:#fff0f1;
-      color:var(--red);
+      border: 0;
+      background: #d92d43;
+      color: white;
     }
-    .btn-full {
-      width:100%;
-      height:46px;
+
+    .btn-light {
+      background: var(--panel2);
+      color: var(--text);
     }
+
+    .btn:disabled {
+      opacity: .45;
+      cursor: not-allowed;
+    }
+
+    /* 共通パネル */
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 19px;
+      box-shadow: var(--shadow);
+      min-width: 0;
+    }
+
+    .panel + .panel {
+      margin-top: 18px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .panel-header h2 {
+      font-size: 16px;
+      margin: 0;
+      font-weight: 800;
+    }
+
+    .muted {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .section-title {
+      font-size: 19px;
+      font-weight: 800;
+      margin: 28px 0 13px;
+    }
+
+    /* ログイン */
+
+    .auth-wrap {
+      width: min(440px, 100%);
+      margin: 55px auto;
+    }
+
+    .auth-panel {
+      padding: 28px;
+    }
+
+    .auth-panel h2 {
+      font-size: 21px;
+      margin: 0 0 8px;
+    }
+
+    .auth-description {
+      color: var(--muted);
+      font-size: 13px;
+      margin-bottom: 22px;
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      margin: 13px 0 7px;
+    }
+
+    input, select {
+      width: 100%;
+      min-height: 43px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--input);
+      color: var(--text);
+      padding: 10px 12px;
+      outline: none;
+    }
+
+    input:focus, select:focus {
+      border-color: var(--accent);
+    }
+
+    .auth-panel button[type="submit"] {
+      width: 100%;
+      margin-top: 20px;
+      min-height: 46px;
+    }
+
+    /* メッセージ */
+
     .message {
-      min-height:20px;
-      margin-top:12px;
-      color:var(--red);
-      font-size:12px;
-    }
-    .message.success { color:var(--green); }
-    #global-message {
-      padding:12px 15px;
-      background:#eaf7f0;
-      color:#176b49;
-      border-radius:9px;
-      margin:0 0 16px;
-    }
-    #global-message.warning {
-      background:#fff1f0;
-      color:#b42332;
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 12px;
+      white-space: pre-wrap;
     }
 
-    .toolbar {
-      display:flex;
-      align-items:center;
-      gap:10px;
-      flex-wrap:wrap;
-    }
-    .asset-grid {
-      display:grid;
-      grid-template-columns:repeat(5,minmax(0,1fr));
-      gap:12px;
-      margin-bottom:18px;
-    }
-    .asset-card {
-      padding:17px 18px;
-      background:#fff;
-      border:1px solid var(--line);
-      border-radius:13px;
-      min-width:0;
-    }
-    .asset-card span {
-      display:block;
-      color:var(--muted);
-      font-size:12px;
-      font-weight:600;
-      margin-bottom:9px;
-    }
-    .asset-card strong {
-      display:block;
-      font-size:clamp(18px,2vw,25px);
-      font-weight:800;
-      letter-spacing:-.03em;
-      overflow-wrap:anywhere;
-    }
-    .asset-card small {
-      display:block;
-      color:var(--muted);
-      font-size:10px;
-      margin-top:7px;
-    }
-    .asset-card.total {
-      border-color:#cbd5e1;
-      background:#fbfcfe;
-    }
-    .asset-card.savings {
-      border-color:#d5e9df;
-      background:#fbfefc;
+    .message.success {
+      color: var(--green);
     }
 
-    .table-wrap { overflow-x:auto; }
+    .message.warning {
+      color: var(--red);
+    }
+
+    /* 資産カード */
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .stat-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      min-width: 0;
+    }
+
+    .stat-card span {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+      margin-bottom: 9px;
+    }
+
+    .stat-card strong {
+      display: block;
+      font-size: clamp(16px, 2vw, 23px);
+      font-weight: 800;
+      overflow-wrap: anywhere;
+    }
+
+    /* 株式市場と売買を横並び */
+
+    .market-trade-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.65fr) minmax(300px, .85fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    .market-panel,
+    .trade-panel {
+      min-width: 0;
+      height: 100%;
+    }
+
+    .trade-panel {
+      position: sticky;
+      top: 15px;
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
     table {
-      width:100%;
-      border-collapse:collapse;
-      white-space:nowrap;
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 560px;
+      font-size: 12px;
     }
-    th,td {
-      padding:12px 11px;
-      border-bottom:1px solid var(--line);
-      text-align:left;
-      font-size:12px;
-    }
+
     th {
-      color:#667286;
-      background:#fafbfd;
-      font-weight:700;
+      background: var(--table-head);
+      color: var(--muted);
+      text-align: left;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 12px 10px;
+      white-space: nowrap;
     }
-    td { color:#263247; }
+
+    td {
+      border-bottom: 1px solid var(--border);
+      padding: 12px 10px;
+      vertical-align: middle;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
     .num {
-      text-align:right;
-      font-variant-numeric:tabular-nums;
+      text-align: right;
+      white-space: nowrap;
     }
-    .empty {
-      text-align:center;
-      color:var(--muted);
-      padding:24px;
+
+    .price {
+      font-weight: 800;
     }
-    .stock-name { font-weight:700; }
+
+    .stock-name {
+      font-weight: 700;
+    }
+
     .stock-code {
-      display:block;
-      font-size:10px;
-      color:var(--muted);
-      font-weight:500;
-      margin-top:3px;
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+      margin-top: 3px;
+      font-weight: 400;
     }
-    .price { font-weight:800; }
+
     .change-up {
-      color:var(--green);
-      font-weight:700;
+      color: var(--green);
+      font-weight: 700;
     }
+
     .change-down {
-      color:var(--red);
-      font-weight:700;
+      color: var(--red);
+      font-weight: 700;
     }
-    .change-flat { color:var(--muted); }
+
+    .change-flat {
+      color: var(--muted);
+    }
+
     .table-action {
-      display:flex;
-      gap:6px;
+      display: flex;
+      gap: 5px;
     }
+
     .table-action button {
-      border:0;
-      border-radius:7px;
-      padding:6px 10px;
-      font-size:11px;
-      font-weight:700;
+      border: 0;
+      border-radius: 7px;
+      padding: 7px 10px;
+      font-size: 11px;
+      font-weight: 700;
     }
+
     .buy-shortcut {
-      background:#eaf7f0;
-      color:var(--green);
+      background: var(--accent);
+      color: white;
     }
+
     .sell-shortcut {
-      background:#fff0f1;
-      color:var(--red);
+      background: var(--panel2);
+      color: var(--text);
+      border: 1px solid var(--border) !important;
     }
 
-    .two-col {
-      display:grid;
-      grid-template-columns:1fr 1fr;
-      gap:18px;
+    /* 売買フォーム */
+
+    .side-select {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 14px 0;
     }
-    .trade-grid {
-      display:grid;
-      grid-template-columns:1fr 1fr;
-      gap:12px;
+
+    .side-option {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 8px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--panel2);
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
     }
-    .radio-row {
-      display:flex;
-      gap:8px;
+
+    .side-option input {
+      width: auto;
+      min-height: auto;
+      accent-color: var(--accent);
     }
-    .radio-option {
-      display:flex;
-      align-items:center;
-      gap:7px;
-      padding:10px 13px;
-      border:1px solid var(--line);
-      border-radius:9px;
-      flex:1;
+
+    .trade-submit {
+      width: 100%;
+      min-height: 48px;
+      margin-top: 17px;
+      font-size: 14px;
     }
-    .estimate {
-      padding:14px;
-      background:#f7f8fa;
-      border-radius:9px;
-      margin:12px 0;
-      display:flex;
-      justify-content:space-between;
-      gap:12px;
+
+    .estimate-box {
+      padding: 13px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--panel2);
+      margin-top: 15px;
     }
-    .estimate strong { font-size:18px; }
+
+    .estimate-box span {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    .estimate-box strong {
+      font-size: 21px;
+      font-weight: 800;
+    }
+
+    /* チャート */
+
     .chart-box {
-      height:280px;
-      position:relative;
-    }
-    .chart-note {
-      font-size:11px;
-      color:var(--muted);
-      margin-top:9px;
-    }
-    .admin-note {
-      padding:12px 14px;
-      background:#f5f7fb;
-      border-radius:9px;
-      color:#667286;
-      font-size:12px;
-      margin-bottom:12px;
-    }
-    .footer {
-      text-align:center;
-      padding:28px 16px;
-      color:#9aa3b1;
-      font-size:11px;
-    }
-    #benefit-print-area[aria-hidden="true"] {
-      display:none;
+      position: relative;
+      height: 280px;
+      width: 100%;
     }
 
-    @media(max-width:900px) {
-      .asset-grid {
-        grid-template-columns:repeat(2,minmax(0,1fr));
-      }
-      .asset-card:last-child { grid-column:span 2; }
-      .two-col { grid-template-columns:1fr; }
+    .chart-controls {
+      width: min(300px, 100%);
     }
-    @media(max-width:560px) {
-      .wrap { width:min(100% - 22px,1180px); }
-      main { padding-top:18px; }
-      .header-inner { height:58px; }
-      .brand { font-size:18px; }
-      .page-title {
-        align-items:flex-start;
-        flex-direction:column;
-      }
-      .page-title h1 { font-size:22px; }
-      .panel { padding:16px; }
-      .asset-grid { gap:8px; }
-      .asset-card { padding:13px; }
-      .asset-card strong { font-size:19px; }
-      .trade-grid { grid-template-columns:1fr; }
-      .header-actions { gap:6px; }
-      .header-actions .btn {
-        padding:8px 10px;
-        font-size:11px;
-      }
-      th,td { padding:10px 8px; }
+
+    /* 下部テーブル */
+
+    .two-column {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      align-items: start;
     }
+
+    .two-column .panel {
+      margin-top: 0;
+    }
+
+    .empty {
+      color: var(--muted);
+      text-align: center;
+      padding: 22px;
+    }
+
+    /* 優待 */
+
+    .benefit-note {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.8;
+      margin: 0 0 14px;
+    }
+
+    /* 管理者 */
+
+    .admin-panel {
+      border-color: var(--accent);
+    }
+
+    /* 印刷 */
+
+    #benefit-print-area {
+      display: none;
+    }
+
     @media print {
-      body { background:#fff; }
-      .no-print,header,.footer { display:none!important; }
-      main { padding:0; }
-      .wrap { width:100%; }
-      .panel,.card,.asset-card {
-        box-shadow:none;
-        border:1px solid #ddd;
+      body {
+        background: white !important;
+        color: black !important;
+      }
+    }
+
+    /* スマートフォン */
+
+    @media (max-width: 1000px) {
+      .stats-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .market-trade-layout {
+        grid-template-columns: minmax(0, 1.3fr) minmax(270px, .9fr);
+      }
+    }
+
+    @media (max-width: 760px) {
+      .container {
+        padding: 13px;
+      }
+
+      .topbar {
+        align-items: flex-start;
+      }
+
+      .brand h1 {
+        font-size: 18px;
+      }
+
+      .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .market-trade-layout {
+        grid-template-columns: 1fr;
+      }
+
+      .trade-panel {
+        position: static;
+      }
+
+      .two-column {
+        grid-template-columns: 1fr;
+      }
+
+      .panel {
+        padding: 14px;
+      }
+
+      .chart-box {
+        height: 230px;
+      }
+    }
+
+    @media (max-width: 380px) {
+      .header-actions {
+        width: 100%;
+      }
+
+      .theme-switch {
+        flex: 1;
+      }
+
+      .theme-button {
+        flex: 1;
+      }
+
+      .stats-grid {
+        gap: 8px;
+      }
+
+      .stat-card {
+        padding: 12px;
       }
     }
   </style>
 </head>
+
 <body>
 
-<header>
-  <div class="wrap header-inner">
-    <div class="brand">STOCK <span>POINT</span></div>
-    <div class="header-actions">
-      <span id="whoami" class="muted"></span>
-      <button id="refresh-btn" class="btn btn-outline hidden" type="button">更新</button>
-      <button id="logout-btn" class="btn btn-light hidden" type="button">ログアウト</button>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <header class="topbar">
+
+    <div class="brand">
+      <div class="brand-icon">S</div>
+      <div>
+        <h1>STOCK POINT</h1>
+        <small>株式取引・資産管理システム</small>
+      </div>
     </div>
-  </div>
-</header>
 
-<main class="wrap">
-  <div id="global-message" class="hidden" role="status"></div>
+    <div class="header-actions">
 
+      <div class="theme-switch" aria-label="画面テーマ">
+        <button type="button" class="theme-button" id="theme-dark">
+          ● 黒
+        </button>
+        <button type="button" class="theme-button" id="theme-light">
+          ○ 白
+        </button>
+      </div>
+
+      <button type="button" class="btn hidden" id="refresh-btn">
+        更新
+      </button>
+
+      <button type="button" class="btn btn-danger hidden" id="logout-btn">
+        ログアウト
+      </button>
+
+    </div>
+
+  </header>
+
+  <div id="global-message" class="panel message hidden"></div>
+
+  <!-- ログイン -->
   <section id="auth-panel" class="auth-wrap">
+
     <div class="panel auth-panel">
-      <div class="section-label">GATE SQUARE MARKET</div>
-      <h1>STOCK POINT</h1>
-      <p>アカウントにログインして株式取引を開始してください。</p>
+
+      <h2>ログイン</h2>
+
+      <p class="auth-description">
+        STOCK POINTへログインしてください。
+      </p>
 
       <form id="login-form">
-        <div class="field">
-          <label for="email">メールアドレス</label>
-          <input id="email" type="email" autocomplete="username" required placeholder="メールアドレス">
-        </div>
 
-        <div class="field">
-          <label for="password">パスワード</label>
-          <input id="password" type="password" autocomplete="current-password" required placeholder="パスワード">
-        </div>
+        <label for="email">メールアドレス</label>
+        <input
+          id="email"
+          type="email"
+          autocomplete="username"
+          placeholder="メールアドレス"
+          required
+        >
 
-        <button class="btn btn-primary btn-full" type="submit">ログイン</button>
-        <div id="login-message" class="message" aria-live="polite"></div>
+        <label for="password">パスワード</label>
+        <input
+          id="password"
+          type="password"
+          autocomplete="current-password"
+          placeholder="パスワード"
+          required
+        >
+
+        <button type="submit" class="btn btn-primary">
+          ログイン
+        </button>
+
+        <div id="login-message" class="message"></div>
+
       </form>
+
     </div>
+
   </section>
 
-  <section id="app-panel" class="hidden">
-    <div class="page-title no-print">
-      <div>
-        <div class="section-label">PERSONAL MARKET DASHBOARD</div>
-        <h1>マーケットダッシュボード</h1>
-        <p>保有資産・株式取引・株主優待を管理できます。</p>
-      </div>
-      <div class="toolbar">
-        <span id="last-updated" class="muted">—</span>
+  <!-- アプリ本体 -->
+  <main id="app-panel" class="hidden">
+
+    <div class="panel" style="margin-bottom:16px;">
+      <div class="panel-header">
+        <div>
+          <strong id="whoami">ログイン中</strong>
+          <div class="muted">STOCK POINT マイページ</div>
+        </div>
+        <div class="muted" id="last-updated">更新待機中</div>
       </div>
     </div>
 
-    <div class="asset-grid">
-      <article class="asset-card">
-        <span>現金ポイント</span>
+    <!-- 資産情報 -->
+    <section class="stats-grid">
+
+      <div class="stat-card">
+        <span>保有ポイント</span>
         <strong id="cash-value">—</strong>
-        <small>売買に利用できるポイント</small>
-      </article>
+      </div>
 
-      <article class="asset-card">
-        <span>保有株式評価額</span>
+      <div class="stat-card">
+        <span>株式評価額</span>
         <strong id="holdings-value">—</strong>
-        <small>現在の株価による評価額</small>
-      </article>
+      </div>
 
-      <article class="asset-card total">
+      <div class="stat-card">
         <span>総資産</span>
         <strong id="total-value">—</strong>
-        <small>現金ポイント＋保有株式評価額</small>
-      </article>
+      </div>
 
-      <article class="asset-card">
-        <span>評価損益</span>
+      <div class="stat-card">
+        <span>損益</span>
         <strong id="profit-value">—</strong>
-        <small>初期ポイントを基準に計算</small>
-      </article>
+      </div>
 
-      <article class="asset-card savings">
+      <div class="stat-card">
         <span>個人貯金</span>
         <strong id="savings-value">—</strong>
-        <small>総資産の4%を1日2回積立</small>
-      </article>
-    </div>
-
-    <section class="panel no-print">
-      <div class="panel-head">
-        <h2>株式市場</h2>
-        <span id="stock-count" class="muted">—</span>
       </div>
 
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>企業名・銘柄コード</th>
-              <th class="num">現在株価</th>
-              <th>前回比</th>
-              <th class="num">保有株数</th>
-              <th>取引</th>
-            </tr>
-          </thead>
-          <tbody id="stocks-body">
-            <tr><td colspan="5" class="empty">ログインしてください。</td></tr>
-          </tbody>
-        </table>
-      </div>
     </section>
 
-    <div class="two-col no-print">
-      <section class="panel">
-        <h2>株式取引</h2>
+    <!-- 株式市場と購入・売却 -->
+    <section class="market-trade-layout">
+
+      <!-- 左側：株式市場 -->
+      <div class="panel market-panel">
+
+        <div class="panel-header">
+          <div>
+            <h2>株式市場</h2>
+            <div class="muted">企業別の株価・保有数・値動き</div>
+          </div>
+          <span class="muted" id="stock-count">0 銘柄</span>
+        </div>
+
+        <div class="table-wrap">
+
+          <table>
+            <thead>
+              <tr>
+                <th>企業名</th>
+                <th class="num">株価</th>
+                <th>前日比</th>
+                <th class="num">保有数</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+
+            <tbody id="stocks-body">
+              <tr>
+                <td colspan="5" class="empty">
+                  ログインしてください。
+                </td>
+              </tr>
+            </tbody>
+
+          </table>
+
+        </div>
+
+      </div>
+
+      <!-- 右側：購入・売却 -->
+      <div class="panel trade-panel">
+
+        <div class="panel-header">
+          <div>
+            <h2>株式取引</h2>
+            <div class="muted">購入・売却の注文</div>
+          </div>
+        </div>
 
         <form id="trade-form">
-          <div class="field">
-            <label>取引区分</label>
-            <div class="radio-row">
-              <label class="radio-option">
-                <input type="radio" name="side" value="buy" checked>
-                買付
-              </label>
-              <label class="radio-option">
-                <input type="radio" name="side" value="sell">
-                売却
-              </label>
-            </div>
+
+          <label>取引方法</label>
+
+          <div class="side-select">
+
+            <label class="side-option">
+              <input type="radio" name="side" value="buy" checked>
+              <span>購入する</span>
+            </label>
+
+            <label class="side-option">
+              <input type="radio" name="side" value="sell">
+              <span>売却する</span>
+            </label>
+
           </div>
 
-          <div class="field">
-            <label for="trade-stock">企業・銘柄</label>
-            <select id="trade-stock" required>
-              <option value="">銘柄を読み込み中…</option>
-            </select>
-          </div>
+          <label for="trade-stock">企業・銘柄</label>
+          <select id="trade-stock" required>
+            <option value="">銘柄を選択してください</option>
+          </select>
 
-          <div class="field">
-            <label for="quantity">株数</label>
-            <input id="quantity" type="number" min="1" step="1" value="1" required>
-          </div>
+          <label for="quantity">取引株数</label>
+          <input
+            id="quantity"
+            type="number"
+            min="1"
+            step="1"
+            value="1"
+            required
+          >
 
-          <div class="estimate">
+          <div class="estimate-box">
             <span>概算取引金額</span>
             <strong id="estimate">—</strong>
           </div>
 
-          <button id="trade-submit" class="btn btn-primary btn-full" type="submit">注文を確定</button>
-          <div id="trade-message" class="message" aria-live="polite"></div>
-        </form>
-      </section>
+          <button
+            type="submit"
+            id="trade-submit"
+            class="btn btn-primary trade-submit"
+          >
+            注文を確定する
+          </button>
 
-      <section class="panel">
-        <div class="panel-head">
-          <h2>株価チャート</h2>
+          <div id="trade-message" class="message"></div>
+
+        </form>
+
+      </div>
+
+    </section>
+
+    <!-- 株価チャート -->
+    <h2 class="section-title">マーケット分析</h2>
+
+    <section class="panel">
+
+      <div class="panel-header">
+        <div>
+          <h2>個別株価チャート</h2>
+          <div class="muted">企業別の株価推移</div>
         </div>
 
-        <div class="field">
-          <label for="stock-chart-select">表示する企業</label>
+        <div class="chart-controls">
           <select id="stock-chart-select">
-            <option value="">銘柄を読み込み中…</option>
+            <option value="">銘柄を選択</option>
           </select>
         </div>
+      </div>
 
-        <div class="chart-box">
-          <canvas id="stock-price-chart"></canvas>
+      <div class="chart-box">
+        <canvas id="stock-price-chart"></canvas>
+      </div>
+
+      <div class="muted" id="stock-chart-message">
+        株価履歴を読み込みます。
+      </div>
+
+      <div class="muted" id="stock-chart-updated">
+        最新履歴：---
+      </div>
+
+    </section>
+
+    <!-- 保有株と取引履歴 -->
+    <h2 class="section-title">資産・取引情報</h2>
+
+    <section class="two-column">
+
+      <div class="panel">
+
+        <div class="panel-header">
+          <h2>保有株一覧</h2>
         </div>
 
-        <div id="stock-chart-message" class="chart-note">銘柄を選択してください。</div>
-        <div id="stock-chart-updated" class="chart-note">最新履歴：---</div>
-      </section>
-    </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>企業名</th>
+                <th class="num">保有株数</th>
+                <th class="num">評価額</th>
+              </tr>
+            </thead>
 
-    <section class="panel no-print">
-      <div class="panel-head">
-        <h2>保有銘柄</h2>
+            <tbody id="holdings-body">
+              <tr>
+                <td colspan="3" class="empty">
+                  ログインしてください。
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
       </div>
 
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>企業名</th>
-              <th class="num">保有株数</th>
-              <th class="num">現在株価</th>
-              <th class="num">評価額</th>
-            </tr>
-          </thead>
-          <tbody id="holdings-body">
-            <tr><td colspan="4" class="empty">ログインしてください。</td></tr>
-          </tbody>
-        </table>
+      <div class="panel">
+
+        <div class="panel-header">
+          <h2 id="history-title">取引履歴</h2>
+        </div>
+
+        <div id="history-user-heading" class="muted">
+          自分の取引履歴
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>日時</th>
+                <th>企業名</th>
+                <th>取引</th>
+                <th class="num">株数</th>
+                <th class="num">金額</th>
+              </tr>
+            </thead>
+
+            <tbody id="history-body">
+              <tr>
+                <td colspan="5" class="empty">
+                  ログインしてください。
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
       </div>
+
     </section>
 
-    <section class="panel no-print">
-      <div class="panel-head">
-        <h2 id="history-title">取引履歴</h2>
+    <!-- 株主優待 -->
+    <h2 class="section-title">株主優待サービス</h2>
+
+    <section class="panel">
+
+      <div class="panel-header">
+        <div>
+          <h2>株主優待一覧</h2>
+          <div class="muted">保有株数に応じた企業別優待</div>
+        </div>
       </div>
 
-      <div id="admin-note" class="admin-note hidden">
-        管理者アカウントでは全利用者の取引履歴を表示します。
-      </div>
-
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>日時</th>
-              <th id="history-user-heading" class="hidden">利用者</th>
-              <th>企業名</th>
-              <th>区分</th>
-              <th class="num">株数</th>
-              <th class="num">約定単価</th>
-              <th class="num">取引金額</th>
-            </tr>
-          </thead>
-          <tbody id="history-body">
-            <tr><td colspan="7" class="empty">ログインしてください。</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="panel no-print">
-      <div class="panel-head">
-        <h2>株主優待</h2>
-        <span class="muted">原則100株以上で対象</span>
-      </div>
-
-      <p class="muted">
-        企業ごとの優待条件を満たすと、優待を受け取れます。
-        ポイント給付や会員資格特典など、企業ごとに内容が異なります。
+      <p class="benefit-note">
+        原則として100株以上の保有で優待の受取対象になります。
+        企業ごとに設定された優待内容をご確認ください。
       </p>
 
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>企業・優待内容</th>
+              <th>企業名・優待内容</th>
               <th class="num">保有株数</th>
-              <th>状態</th>
-              <th>手続き</th>
+              <th>受取状況</th>
+              <th>操作</th>
             </tr>
           </thead>
+
           <tbody id="benefits-body">
-            <tr><td colspan="4" class="empty">ログインしてください。</td></tr>
+            <tr>
+              <td colspan="4" class="empty">
+                ログインしてください。
+              </td>
+            </tr>
           </tbody>
         </table>
       </div>
 
-      <div id="benefit-message" class="message" aria-live="polite"></div>
+      <div id="benefit-message" class="message"></div>
 
-      <h3 style="font-size:14px;margin:22px 0 10px">優待受取履歴</h3>
+    </section>
+
+    <!-- 優待受取履歴 -->
+    <section class="panel">
+
+      <div class="panel-header">
+        <h2>株主優待の受取履歴</h2>
+      </div>
 
       <div class="table-wrap">
         <table>
@@ -675,36 +1041,104 @@
               <th>企業名</th>
               <th>受取日</th>
               <th>給付状況</th>
-              <th>書類</th>
+              <th>優待券</th>
             </tr>
           </thead>
+
           <tbody id="benefit-claims-body">
-            <tr><td colspan="4" class="empty">ログインしてください。</td></tr>
+            <tr>
+              <td colspan="4" class="empty">
+                まだ優待を受け取っていません。
+              </td>
+            </tr>
           </tbody>
         </table>
       </div>
 
-      <div id="benefit-print-area" aria-hidden="true"></div>
     </section>
 
-    <section id="admin-index-card" class="panel hidden no-print">
-      <div class="panel-head">
-        <h2>SP30 市場指数</h2>
-        <span class="muted">管理者専用</span>
+    <!-- 管理者用SP30 -->
+    <section id="admin-index-card" class="panel admin-panel hidden">
+
+      <div class="panel-header">
+        <div>
+          <h2>SP30 市場指数</h2>
+          <div class="muted">管理者向け市場情報</div>
+        </div>
       </div>
 
-      <div style="font-size:30px;font-weight:800" id="sp30-value">—</div>
-      <div id="sp30-change" class="chart-note">指数を読み込み中…</div>
+      <div class="stats-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));">
 
-      <div class="chart-box" style="margin-top:12px">
+        <div class="stat-card">
+          <span>SP30指数</span>
+          <strong id="sp30-value">—</strong>
+        </div>
+
+        <div class="stat-card">
+          <span>基準比</span>
+          <strong id="sp30-change">—</strong>
+        </div>
+
+      </div>
+
+      <div class="chart-box">
         <canvas id="sp30-chart"></canvas>
       </div>
+
     </section>
-  </section>
-</main>
 
-<footer class="footer">© GATE SQUARE | STOCK POINT</footer>
+    <div id="admin-note" class="muted hidden">
+      管理者アカウントでログインしています。
+    </div>
 
-<script src="app.js" defer></script>
+  </main>
+
+  <div id="benefit-print-area" aria-hidden="true"></div>
+
+  <footer style="text-align:center;padding:35px 10px;color:var(--muted);font-size:11px;">
+    STOCK POINT
+    <br>
+    GATE SQUARE
+  </footer>
+
+</div>
+
+<script>
+  /* 黒・白テーマ切り替え */
+  function setTheme(theme) {
+    const selected = theme === "light" ? "light" : "dark";
+
+    document.documentElement.dataset.theme = selected;
+
+    localStorage.setItem("stock-point-theme", selected);
+
+    document.getElementById("theme-dark")
+      .classList.toggle("active", selected === "dark");
+
+    document.getElementById("theme-light")
+      .classList.toggle("active", selected === "light");
+
+    const meta = document.querySelector('meta[name="theme-color"]');
+
+    if (meta) {
+      meta.content = selected === "dark" ? "#071426" : "#f2f4f7";
+    }
+  }
+
+  document.getElementById("theme-dark").addEventListener("click", () => {
+    setTheme("dark");
+  });
+
+  document.getElementById("theme-light").addEventListener("click", () => {
+    setTheme("light");
+  });
+
+  setTheme(
+    localStorage.getItem("stock-point-theme") || "dark"
+  );
+</script>
+
+<script src="./app.js"></script>
+
 </body>
 </html>
