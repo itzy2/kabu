@@ -1,4 +1,3 @@
-
 /* ==================================================
    STOCK POINT
    ログイン・株式取引・管理者表示・株主優待券
@@ -15,6 +14,7 @@ const BENEFIT_DAYS = 24;
 let db = null;
 let currentUser = null;
 let currentProfile = null;
+let savingsBalance = 0;
 
 let stockList = [];
 let holdingList = [];
@@ -136,6 +136,9 @@ async function initializeApp() {
     "click",
     () => refreshDashboard(true)
   );
+
+  installSavingsWithdrawalUI();
+  $("savings-withdraw-form")?.addEventListener("submit", handleSavingsWithdrawal);
 
   $("trade-form")?.addEventListener("submit", handleTrade);
   $("trade-stock")?.addEventListener("change", updateEstimate);
@@ -380,6 +383,7 @@ async function handleSession(session) {
 ================================================== */
 
 function clearDashboard() {
+  savingsBalance = 0;
   stockList = [];
   holdingList = [];
   profileList = [];
@@ -415,7 +419,8 @@ function clearDashboard() {
     "cash-value",
     "holdings-value",
     "total-value",
-    "profit-value"
+    "profit-value",
+    "savings-value"
   ].forEach(id => {
     if ($(id)) $(id).textContent = "—";
   });
@@ -455,7 +460,119 @@ async function refreshDashboard(showNotice = false) {
       loadHoldings(),
       loadTransactions(),
       loadProfilesIfAdmin(),
-      loadBenefitData()
+      loadBenefitData(),
+      loadSavings()
+    ]);
+
+    renderDashboard();
+
+    if (isAdmin()) {
+      await loadSP30();
+    }
+
+    if (showNotice) {
+      showGlobalMessage("最新情報に更新しました。");
+    }
+
+  } catch (e) {
+    console.error("更新エラー:", e);
+    showGlobalMessage(
+      friendlyError(e, "情報を更新できませんでした。"),
+      true
+    );
+
+  } finally {
+    isLoading = false;
+
+    if ($("refresh-btn")) {
+      $("refresh-btn").disabled = false;
+    }
+  }
+}
+/* ==================================================
+   画面リセット
+================================================== */
+
+function clearDashboard() {
+  savingsBalance = 0;
+  stockList = [];
+  holdingList = [];
+  profileList = [];
+  transactionList = [];
+
+  benefitClaimList = [];
+  benefitRuleList = [];
+  benefitInstallmentList = [];
+  benefitEntitlementList = [];
+
+  [
+    "stocks-body",
+    "holdings-body",
+    "history-body"
+  ].forEach(id => {
+    if ($(id)) {
+      $(id).innerHTML =
+        '<tr><td class="empty">ログインしてください。</td></tr>';
+    }
+  });
+
+  if ($("benefits-body")) {
+    $("benefits-body").innerHTML =
+      '<tr><td colspan="4" class="empty">ログインしてください。</td></tr>';
+  }
+
+  if ($("benefit-claims-body")) {
+    $("benefit-claims-body").innerHTML =
+      '<tr><td colspan="4" class="empty">ログインしてください。</td></tr>';
+  }
+
+  [
+    "cash-value",
+    "holdings-value",
+    "total-value",
+    "profit-value",
+    "savings-value"
+  ].forEach(id => {
+    if ($(id)) $(id).textContent = "—";
+  });
+
+  setMessage("benefit-message", "");
+  setMessage("trade-message", "");
+
+  clearBenefitPrint();
+
+  if (stockPriceChart) {
+    stockPriceChart.destroy();
+    stockPriceChart = null;
+  }
+
+  if (sp30Chart) {
+    sp30Chart.destroy();
+    sp30Chart = null;
+  }
+}
+
+/* ==================================================
+   ダッシュボード更新
+================================================== */
+
+async function refreshDashboard(showNotice = false) {
+  if (!db || !currentUser || !currentProfile || isLoading) return;
+
+  isLoading = true;
+
+  if ($("refresh-btn")) {
+    $("refresh-btn").disabled = true;
+  }
+
+  try {
+    await Promise.all([
+      loadStocks(),
+      loadHoldings(),
+      loadTransactions(),
+      loadProfilesIfAdmin(),
+      loadBenefitData(),
+      loadSavings()
     ]);
 
     renderDashboard();
@@ -554,6 +671,105 @@ async function loadTransactions() {
 }
 
 /* ==================================================
+   個人貯金の引き出しUI・処理
+================================================== */
+
+function installSavingsWithdrawalUI() {
+  if ($("savings-withdraw-form")) return;
+
+  const stats = document.querySelector(".stats-grid");
+  if (!stats) return;
+
+  const panel = document.createElement("section");
+  panel.className = "panel";
+  panel.style.marginBottom = "18px";
+  panel.innerHTML = `
+    <div class="panel-header">
+      <div>
+        <h2>個人貯金の引き出し</h2>
+        <div class="muted">貯金残高からポイントへ戻します。</div>
+      </div>
+      <strong id="savings-withdraw-balance">${yen(savingsBalance)}</strong>
+    </div>
+    <form id="savings-withdraw-form">
+      <label for="savings-withdraw-amount">引き出すポイント数</label>
+      <input id="savings-withdraw-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="例：1000" required>
+      <button type="submit" class="btn btn-primary" id="savings-withdraw-btn" style="margin-top:12px;width:100%;">貯金を引き出す</button>
+      <div id="savings-withdraw-message" class="message" aria-live="polite"></div>
+    </form>`;
+
+  stats.insertAdjacentElement("afterend", panel);
+  $("savings-withdraw-form")?.addEventListener("submit", handleSavingsWithdrawal);
+}
+
+async function handleSavingsWithdrawal(event) {
+  event.preventDefault();
+
+  if (!currentUser || !db) {
+    setMessage("savings-withdraw-message", "ログインしてください。");
+    return;
+  }
+
+  const amount = Number($("savings-withdraw-amount")?.value);
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    setMessage("savings-withdraw-message", "1以上の整数を入力してください。");
+    return;
+  }
+
+  if (amount > savingsBalance) {
+    setMessage("savings-withdraw-message", "貯金残高を超える金額は引き出せません。");
+    return;
+  }
+
+  const button = $("savings-withdraw-btn");
+  if (button?.disabled) return;
+  if (button) { button.disabled = true; button.textContent = "処理中…"; }
+  setMessage("savings-withdraw-message", "");
+
+  try {
+    const { data, error } = await db.rpc("withdraw_stock_point_savings", {
+      p_amount: amount
+    });
+    if (error) throw error;
+
+    if (data && data.success === false) {
+      throw new Error(data.message || "引き出しに失敗しました。");
+    }
+
+    $("savings-withdraw-amount").value = "";
+    await refreshDashboard(false);
+    setMessage("savings-withdraw-message", `${yen(amount)}をポイントへ戻しました。`, true);
+
+  } catch (e) {
+    console.error("貯金引き出しエラー:", e);
+    setMessage("savings-withdraw-message", friendlyError(e, "貯金を引き出せませんでした。"));
+  } finally {
+    if (button) { button.disabled = false; button.textContent = "貯金を引き出す"; }
+  }
+}
+
+/* ==================================================
+   個人貯金データ取得
+================================================== */
+
+async function loadSavings() {
+  if (!currentUser) {
+    savingsBalance = 0;
+    return;
+  }
+
+  const { data, error } = await db
+    .from("stock_point_savings")
+    .select("balance")
+    .eq("user_id", currentUser.id)
+    .maybeSingle();
+
+  if (error) throw error;
+
+  savingsBalance = Number(data?.balance || 0);
+}
+
+/* ==================================================
    優待データ取得
 ================================================== */
 
@@ -606,7 +822,6 @@ async function loadBenefitData() {
   benefitInstallmentList = installmentsResult.data || [];
   benefitEntitlementList = entitlementsResult.data || [];
 }
-
 /* ==================================================
    ダッシュボード表示
 ================================================== */
@@ -633,6 +848,8 @@ function renderDashboard() {
   if ($("cash-value")) $("cash-value").textContent = yen(cash);
   if ($("holdings-value")) $("holdings-value").textContent = yen(value);
   if ($("total-value")) $("total-value").textContent = yen(total);
+  if ($("savings-value")) $("savings-value").textContent = yen(savingsBalance);
+  if ($("savings-withdraw-balance")) $("savings-withdraw-balance").textContent = yen(savingsBalance);
 
   if ($("profit-value")) {
     $("profit-value").textContent =
@@ -1225,7 +1442,6 @@ async function claimBenefit(stockId, button) {
     }
   }
 }
-
 /* ==================================================
    優待券印刷
    A4縦・1ページ・企業別特典表示
@@ -1722,6 +1938,10 @@ function printBenefit(claimId) {
   }
 }
 
+/* ==================================================
+   印刷画面クリア
+================================================== */
+
 function clearBenefitPrint() {
   const area = $("benefit-print-area");
 
@@ -1729,10 +1949,9 @@ function clearBenefitPrint() {
     area.innerHTML = "";
     area.setAttribute("aria-hidden", "true");
   }
-
+   
   document.body.classList.remove("printing-benefit");
 }
-
 /* ==================================================
    売買金額計算
 ================================================== */
@@ -2230,6 +2449,10 @@ function friendlyError(error, fallback) {
 
   if (message.includes("trade_stock")) {
     return "売買処理関数 trade_stock が見つからないか、実行権限がありません。";
+  }
+
+  if (message.includes("stock_point_savings")) {
+    return "個人貯金テーブルが見つからないか、閲覧権限がありません。Supabaseの貯金用SQLを実行してください。";
   }
 
   if (
